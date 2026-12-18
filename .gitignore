@@ -7,3 +7,6 @@ data/
 *.zip
 *.geojson
 !web/public/sample-case.geojson
+
+# 內部規劃文件，不公開
+docs/
