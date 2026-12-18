@@ -4,8 +4,20 @@ import { createMap } from './map';
 import type { CaseFile } from './types';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
-const view = createMap($('map'));
 const status = $('status');
+const locStatus = $('loc-status');
+const followBtn = $<HTMLButtonElement>('follow');
+const view = createMap($('map'), {
+  onLocate(text, kind) {
+    locStatus.textContent = text;
+    locStatus.className = kind === 'error' ? 'error' : '';
+  },
+  onFollow(on) {
+    followBtn.textContent = on ? '跟隨中（點一下取消）' : '定位到我';
+    followBtn.classList.toggle('active', on);
+  },
+});
+followBtn.addEventListener('click', () => view.toggleFollow());
 
 async function load(text: string) {
   try {
