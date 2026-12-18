@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>第 0 階段：手機功能測試</title>
+<style>
+  body { font-family: system-ui, sans-serif; margin: 0; padding: 16px; line-height: 1.5; }
+  button, .btn { display: block; box-sizing: border-box; width: 100%; padding: 14px; margin: 8px 0;
+    font-size: 17px; text-align: center; border: 1px solid #555; border-radius: 8px; background: #f2f2f2; color: #000; }
+  pre { white-space: pre-wrap; background: #f6f6f6; padding: 8px; font-size: 13px; color: #000; }
+  img { width: 96px; height: 96px; object-fit: cover; margin-right: 8px; vertical-align: middle; }
+  li { margin-bottom: 8px; }
+</style>
+</head>
+<body>
+<h1>手機功能測試</h1>
+<pre id="env"></pre>
+<button id="locate">1. 測試定位</button>
+<pre id="pos">尚未定位</pre>
+<label class="btn">2. 拍照<input id="camera" type="file" accept="image/*" capture="environment" hidden></label>
+<p id="msg"></p>
+<ul id="list"></ul>
+<button id="export">3. 匯出 ZIP</button>
+<button id="clear">清除測試資料</button>
+<p>關閉瀏覽器後重開本頁，確認照片仍在。</p>
+
+<script src="jszip.min.js"></script>
+<script>
+const $ = (id) => document.getElementById(id);
+let last = null;
+
+const request = (req) => new Promise((ok, fail) => {
+  req.onsuccess = () => ok(req.result);
+  req.onerror = () => fail(req.error);
+});
+const dbReady = (() => {
+  const open = indexedDB.open('survey-stage0', 1);
+  open.onupgradeneeded = () => open.result.createObjectStore('photos', { keyPath: 'id', autoIncrement: true });
+  return request(open);
+})();
+const store = async (mode) => (await dbReady).transaction('photos', mode).objectStore('photos');
+
+async function showEnv() {
+  const persisted = navigator.storage?.persist ? await navigator.storage.persist() : false;
+  const inApp = /Line\/|FBAN|FBAV|Instagram/.test(navigator.userAgent);
+  $('env').textContent = [
+    'HTTPS：' + (window.isSecureContext ? '是' : '否（定位無法使用）'),
+    '從主畫面開啟：' + (matchMedia('(display-mode: standalone)').matches || navigator.standalone ? '是' : '否'),
+    '持久儲存：' + (persisted ? '已允許' : '未允許（請每天匯出）'),
+    inApp ? '警告：目前是 App 內建瀏覽器，請改用 Chrome 或 Safari' : '',
+    navigator.userAgent,
+  ].filter(Boolean).join('\n');
+}
+
+function getPosition() {
+  return new Promise((ok) => {
+    if (!navigator.geolocation) return ok({ error: '此瀏覽器不支援定位' });
+    navigator.geolocation.getCurrentPosition(
+      (p) => ok({ lat: p.coords.latitude, lon: p.coords.longitude, accuracy: p.coords.accuracy }),
+      (e) => ok({ error: e.message || '定位失敗（代碼 ' + e.code + '）' }),
+      { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 });
+  });
+}
+const describe = (p) => !p ? '無' : p.error ? p.error
+  : `${p.lat.toFixed(6)}, ${p.lon.toFixed(6)}（誤差約 ${Math.round(p.accuracy)} m）`;
+
+// 檢查 JPEG 的 EXIF 是否仍帶有 GPS 緯度
+async function hasExifGps(file) {
+  const v = new DataView(await file.slice(0, 256 * 1024).arrayBuffer());
+  if (v.byteLength < 4 || v.getUint16(0) !== 0xffd8) return false;
+  let at = 2;
+  while (at + 10 < v.byteLength) {
+    const marker = v.getUint16(at), size = v.getUint16(at + 2);
+    if (marker === 0xffe1 && v.getUint32(at + 4) === 0x45786966) {
+      const base = at + 10, le = v.getUint16(base) === 0x4949;
+      const u16 = (o) => v.getUint16(base + o, le), u32 = (o) => v.getUint32(base + o, le);
+      const find = (dir, tag) => {
+        for (let i = 0; i < u16(dir); i++) {
+          const entry = dir + 2 + i * 12;
+          if (u16(entry) === tag) return entry;
+        }
+        return null;
+      };
+      try {
+        const gps = find(u32(4), 0x8825);
+        return gps !== null && find(u32(gps + 8), 2) !== null;
+      } catch { return false; }
+    }
+    if ((marker & 0xff00) !== 0xff00 || marker === 0xffda) break;
+    at += 2 + size;
+  }
+  return false;
+}
+
+async function render() {
+  const all = await request((await store('readonly')).getAll());
+  $('list').querySelectorAll('img').forEach((i) => URL.revokeObjectURL(i.src));
+  $('list').replaceChildren(...all.map((r) => {
+    const li = document.createElement('li'), img = document.createElement('img');
+    img.src = URL.createObjectURL(new Blob([r.data], { type: r.type }));
+    li.append(img, `#${r.id} ${new Date(r.takenAt).toLocaleString('zh-TW')}｜網頁定位：${describe(r.position)}｜照片內 GPS：${r.exifGps ? '有' : '無'}`);
+    return li;
+  }));
+}
+
+$('locate').onclick = async () => {
+  $('pos').textContent = '定位中…';
+  last = await getPosition();
+  $('pos').textContent = describe(last);
+};
+
+$('camera').onchange = async (event) => {
+  const file = event.target.files[0];
+  if (!file) return;
+  $('msg').textContent = '儲存中…';
+  try {
+    const takenAt = new Date().toISOString();
+    const record = { takenAt, type: file.type || 'image/jpeg', data: await file.arrayBuffer(),
+      exifGps: await hasExifGps(file), position: null };
+    record.id = await request((await store('readwrite')).add(record));   // 先存照片
+    record.position = await getPosition();                               // 再補定位
+    await request((await store('readwrite')).put(record));
+    $('msg').textContent = '已儲存';
+  } catch (error) {
+    $('msg').textContent = '儲存失敗：' + error.message;
+  }
+  event.target.value = '';
+  render();
+};
+
+$('export').onclick = async () => {
+  const all = await request((await store('readonly')).getAll());
+  if (!all.length) { $('msg').textContent = '沒有照片可匯出'; return; }
+  const zip = new JSZip();
+  zip.file('survey.json', JSON.stringify(all.map(({ data, ...rest }) => rest), null, 1));
+  all.forEach((r) => zip.file(`photos/${r.id}.${r.type.split('/')[1] || 'jpg'}`, r.data));
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(await zip.generateAsync({ type: 'blob' }));
+  link.download = 'stage0-test.zip';
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+  $('msg').textContent = '已產生 ZIP，請到「下載」或「檔案」確認';
+};
+
+$('clear').onclick = async () => {
+  if (!confirm('確定刪除本頁的測試照片？')) return;
+  await request((await store('readwrite')).clear());
+  render();
+};
+
+showEnv();
+render();
+</script>
+</body>
+</html>

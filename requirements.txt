@@ -1,0 +1,8 @@
+# desktop/（M5 報告，尚未建立）規劃用套件
+# 安裝方式：python -m venv .venv && .venv\Scripts\activate && pip install -r requirements.txt
+streamlit==1.68.0
+docxtpl==0.20.2
+openpyxl==3.1.5
+
+# qgis/export_case.py 需要 QGIS 主控台內建的 qgis.core，不能 pip 安裝，
+# 在 QGIS Python 主控台中直接執行；請勿在此加入。

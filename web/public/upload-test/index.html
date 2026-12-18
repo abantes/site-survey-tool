@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>照片上傳測試</title>
+<style>
+  body { font-family: system-ui, sans-serif; margin: 0; padding: 16px; line-height: 1.5; }
+  input, textarea, button, .btn { display: block; box-sizing: border-box; width: 100%; font-size: 16px;
+    padding: 10px; margin: 4px 0 12px; }
+  .btn { text-align: center; border: 1px solid #555; border-radius: 8px; background: #f2f2f2; color: #000; }
+  img { max-width: 100%; max-height: 240px; }
+</style>
+</head>
+<body>
+<h1>照片上傳測試</h1>
+<p>只使用假資料測試。</p>
+<label>接收網址（以 /exec 結尾）<input id="url" type="url"></label>
+<label>金鑰<input id="key" type="password"></label>
+<label>點位編號<input id="point_id" value="P001"></label>
+<label>記錄人<input id="recorder"></label>
+<label>現況<textarea id="description"></textarea></label>
+<label>問題<textarea id="issue"></textarea></label>
+<label>建議<textarea id="suggestion"></textarea></label>
+<label class="btn">拍照<input id="camera" type="file" accept="image/*" capture="environment" hidden></label>
+<img id="preview" alt="">
+<button id="send" disabled>上傳</button>
+<p id="msg"></p>
+
+<script>
+const $ = (id) => document.getElementById(id);
+let pending = null; // 上傳成功前保留，可重試
+
+for (const id of ['url', 'key', 'recorder']) {
+  try { $(id).value = localStorage.getItem('upload-' + id) || ''; } catch {}
+  $(id).onchange = () => { try { localStorage.setItem('upload-' + id, $(id).value.trim()); } catch {} };
+}
+
+// 縮到長邊 2048px 的 JPEG，回傳不含前綴的 base64
+async function shrink(file) {
+  const url = URL.createObjectURL(file);
+  try {
+    const image = new Image();
+    image.src = url;
+    await image.decode();
+    const scale = Math.min(1, 2048 / Math.max(image.naturalWidth, image.naturalHeight));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.round(image.naturalWidth * scale);
+    canvas.height = Math.round(image.naturalHeight * scale);
+    canvas.getContext('2d').drawImage(image, 0, 0, canvas.width, canvas.height);
+    return canvas.toDataURL('image/jpeg', 0.8).split(',')[1];
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+const locate = () => new Promise((ok) => {
+  if (!navigator.geolocation) return ok({});
+  navigator.geolocation.getCurrentPosition(
+    (p) => ok({ lat: p.coords.latitude, lon: p.coords.longitude, accuracy: p.coords.accuracy }),
+    () => ok({}), { enableHighAccuracy: true, timeout: 15000 });
+});
+
+$('camera').onchange = async (event) => {
+  const file = event.target.files[0];
+  event.target.value = '';
+  if (!file) return;
+  $('send').disabled = true;
+  $('msg').textContent = '處理照片與定位中…';
+  try {
+    const takenAt = new Date().toISOString();
+    const [image, position] = await Promise.all([shrink(file), locate()]);
+    const photoId = (crypto.randomUUID?.() || Date.now() + '-' + Math.random().toString(36).slice(2));
+    pending = { photo_id: photoId, taken_at: takenAt, image, ...position };
+    $('preview').src = 'data:image/jpeg;base64,' + image;
+    $('send').disabled = false;
+    $('msg').textContent = `可上傳（約 ${Math.round(image.length * 0.75 / 1024)} KB，` +
+      (position.lat ? `定位誤差約 ${Math.round(position.accuracy)} m）` : '未取得定位）');
+  } catch (error) {
+    $('msg').textContent = '照片處理失敗：' + error.message;
+  }
+};
+
+$('send').onclick = async () => {
+  const body = { ...pending };
+  for (const id of ['key', 'point_id', 'recorder', 'description', 'issue', 'suggestion']) {
+    body[id] = $(id).value.trim();
+  }
+  $('send').disabled = true;
+  $('msg').textContent = '上傳中…';
+  const started = performance.now();
+  try {
+    // 使用 text/plain 避免瀏覽器先送 Apps Script 不支援的預檢請求
+    const response = await fetch($('url').value.trim(), {
+      method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(body),
+    });
+    const result = await response.json();
+    if (!result.ok) throw new Error(result.error);
+    pending = null;
+    $('msg').textContent = `上傳成功（${((performance.now() - started) / 1000).toFixed(1)} 秒）`;
+  } catch (error) {
+    $('send').disabled = false;
+    $('msg').textContent = '上傳失敗，可再按一次重試：' + error.message;
+  }
+};
+</script>
+</body>
+</html>

@@ -1,0 +1,9 @@
+node_modules/
+dist/
+.venv/
+__pycache__/
+# 案件資料與成果包一律不進版本庫
+data/
+*.zip
+*.geojson
+!web/public/sample-case.geojson

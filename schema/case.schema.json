@@ -1,0 +1,56 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "現勘案件檔（GeoJSON，座標一律 WGS84 經度、緯度）",
+  "type": "object",
+  "required": ["type", "case_id", "case_name", "features"],
+  "properties": {
+    "type": { "const": "FeatureCollection" },
+    "case_id": { "type": "string", "minLength": 1 },
+    "case_name": { "type": "string" },
+    "features": {
+      "type": "array",
+      "items": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": ["type", "geometry", "properties"],
+            "properties": {
+              "type": { "const": "Feature" },
+              "geometry": {
+                "type": "object",
+                "properties": {
+                  "type": { "const": "Point" },
+                  "coordinates": { "type": "array", "items": { "type": "number" }, "minItems": 2 }
+                },
+                "required": ["type", "coordinates"]
+              },
+              "properties": {
+                "type": "object",
+                "required": ["point_id", "seq"],
+                "properties": {
+                  "point_id": { "type": "string", "minLength": 1 },
+                  "seq": { "type": "integer" },
+                  "name": { "type": "string" },
+                  "type": { "type": "string" },
+                  "check_item": { "type": "string" }
+                }
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": ["type", "geometry"],
+            "properties": {
+              "type": { "const": "Feature" },
+              "geometry": {
+                "type": "object",
+                "properties": { "type": { "enum": ["LineString", "MultiLineString"] } },
+                "required": ["type", "coordinates"]
+              }
+            }
+          }
+        ]
+      }
+    }
+  }
+}

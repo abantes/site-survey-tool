@@ -1,0 +1,13 @@
+{
+  "type": "FeatureCollection",
+  "case_id": "DEMO-001",
+  "case_name": "示範案（假資料）",
+  "features": [
+    { "type": "Feature", "geometry": { "type": "Point", "coordinates": [121.5170, 25.0478] },
+      "properties": { "point_id": "P001", "seq": 1, "name": "示範點一", "type": "人孔", "check_item": "人孔蓋位置與周邊空間" } },
+    { "type": "Feature", "geometry": { "type": "Point", "coordinates": [121.5180, 25.0480] },
+      "properties": { "point_id": "P002", "seq": 2, "name": "示範點二", "type": "推進井位", "check_item": "工作井腹地與交通影響" } },
+    { "type": "Feature", "geometry": { "type": "LineString", "coordinates": [[121.5170, 25.0478], [121.5180, 25.0480]] },
+      "properties": {} }
+  ]
+}
