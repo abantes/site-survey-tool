@@ -95,7 +95,7 @@ export function createMap(element: HTMLElement, hooks: MapHooks = {}) {
       layer?.remove();
       markers = new Map();
       layer = L.geoJSON(data, {
-        pointToLayer: (_f, latlng) => L.circleMarker(latlng, { radius: 10 }),
+        pointToLayer: (_f, latlng) => L.circleMarker(latlng, { radius: 14 }), // 手指好點：直徑約 28px
         onEachFeature: (feature, item) => {
           if (feature.geometry.type !== 'Point') return;
           const p = feature.properties as PointProps;

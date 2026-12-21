@@ -33,6 +33,11 @@ export function createPanel(root: HTMLElement, hooks: PanelHooks) {
 
   const title = el('h2');
   const closeBtn = el('button', { type: 'button', className: 'close', textContent: '✕', title: '關閉' });
+  const foldBtn = el('button', { type: 'button', className: 'fold', textContent: '▾ 收合', title: '收合面板，露出地圖' });
+  foldBtn.addEventListener('click', () => {
+    const folded = root.classList.toggle('collapsed');
+    foldBtn.textContent = folded ? '▴ 展開' : '▾ 收合';
+  });
   const info = el('p', { className: 'info' });
   const nav = el('a', { target: '_blank', rel: 'noopener', textContent: 'Google 地圖導航' });
   const warn = el('p', { className: 'warn', hidden: true, textContent: '⚠ 此點位尚無照片（每點至少需要 1 張）' });
@@ -48,7 +53,7 @@ export function createPanel(root: HTMLElement, hooks: PanelHooks) {
   const done = el('input', { type: 'checkbox' });
 
   root.replaceChildren(
-    el('div', { className: 'bar' }, title, closeBtn),
+    el('div', { className: 'bar' }, title, foldBtn, closeBtn),
     info,
     nav,
     warn,
@@ -177,6 +182,8 @@ export function createPanel(root: HTMLElement, hooks: PanelHooks) {
       suggestion.value = note?.suggestion ?? '';
       recorder.value = note?.recorder ?? localStorage.getItem(RECORDER_KEY) ?? '';
       done.checked = note?.done ?? false;
+      root.classList.remove('collapsed');
+      foldBtn.textContent = '▾ 收合';
       root.hidden = false;
       await renderPhotos();
     },
