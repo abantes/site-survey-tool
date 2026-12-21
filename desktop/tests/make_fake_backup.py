@@ -25,6 +25,8 @@ def make(path, photo_counts=(3, 6, 0)):
     for i, n in enumerate(photo_counts, 1):
         feats.append({"type": "Feature", "geometry": {"type": "Point", "coordinates": [121.5170 + i * 0.001, 25.0478]},
                       "properties": {"point_id": f"P{i:03d}", "seq": i, "name": f"測試點{i}", "type": "人孔"}})
+    feats.append({"type": "Feature", "geometry": {"type": "LineString", "coordinates": [[121.5170, 25.0478], [121.5200, 25.0478], [121.5230, 25.0478]]}, "properties": {}})
+    feats.append({"type": "Feature", "geometry": {"type": "MultiLineString", "coordinates": [[[121.5, 25.0], [121.51, 25.01]], [[121.52, 25.02], [121.53, 25.03]]]}, "properties": {}})
     feats.append({"type": "Feature", "geometry": {"type": "Point", "coordinates": [121.53, 25.05]},
                   "properties": {"point_id": "P999", "seq": 99, "name": "未紀錄點"}})
     photos, notes, files = [], [], {}

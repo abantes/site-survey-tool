@@ -1,4 +1,4 @@
-"""調查位置示意圖：下載國土測繪底圖圖磚，拼成一張圖並標出點位。
+"""調查位置示意圖：下載國土測繪底圖圖磚，拼成一張圖並標出點位與路線。
 取不到圖磚（沒有網路、被擋）時回傳 None，由報告改放說明文字。"""
 from __future__ import annotations
 
@@ -30,6 +30,7 @@ def render_map(
     lon: float,
     lat: float,
     others: Iterable[tuple[float, float]] = (),
+    routes: Iterable[Iterable[tuple[float, float]]] = (),
     zoom: int = 18,
     size: tuple[int, int] = (1800, 684),
     fetch: Callable[[str], bytes] = _http_get,
@@ -52,6 +53,15 @@ def render_map(
     if got == 0:
         return None
     d = ImageDraw.Draw(img)
+    # 路線畫在點位下方：先畫白色外框再畫藍線，在各種底圖上都看得清楚
+    for route in routes:
+        xy = []
+        for rlon, rlat in route:
+            rx, ry = _world_px(rlon, rlat, zoom)
+            xy.append((rx - left, ry - top))
+        if len(xy) >= 2:
+            d.line(xy, fill=(255, 255, 255), width=11, joint="curve")
+            d.line(xy, fill=(21, 101, 192), width=6, joint="curve")
     for olon, olat in others:
         ox, oy = _world_px(olon, olat, zoom)
         px, py = ox - left, oy - top

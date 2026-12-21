@@ -149,6 +149,14 @@ export function createMap(element: HTMLElement, hooks: MapHooks = {}) {
       markers.forEach((marker) => marker.bringToFront());
       if (opts.fit !== false) map.fitBounds(layer.getBounds(), { padding: [30, 30] });
     },
+    /** 清空地圖上的案件（點位與路線），底圖與定位保留 */
+    clearCase() {
+      layer?.remove();
+      layer = undefined;
+      markers = new Map();
+      points = [];
+      tempIds = new Set();
+    },
     /** 依各點位狀態著色；沒有紀錄的點位視為 empty */
     setStates(states: Map<string, PointState>) {
       markers.forEach((marker, id) => paint(marker, states.get(id) ?? 'empty', tempIds.has(id)));

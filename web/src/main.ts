@@ -7,6 +7,7 @@ import { addTempPoint, carryTempPoints, moveTempPoint, pointFeatures, removeTemp
 import { countPending } from './upload';
 import { createSyncDialog } from './upload-ui';
 import { el } from './dom';
+import { createCaseDialog } from './case-ui';
 import { KmlError, parseKml } from './kml';
 import type { CaseFile, PointProps } from './types';
 
@@ -47,6 +48,35 @@ const sync = createSyncDialog($<HTMLDialogElement>('sync-dialog'), {
   },
 });
 syncBtn.addEventListener('click', () => void sync.open());
+
+const caseDialog = createCaseDialog($<HTMLDialogElement>('case-dialog'), {
+  getCurrentId: () => current?.case_id,
+  onOpen: (caseId) => {
+    void db.cases.get(caseId).then((data) => {
+      if (!data) return;
+      localStorage.setItem('lastCase', caseId);
+      show(data);
+    });
+  },
+  onClose: () => closeCase(),
+  onDeleted: (caseId) => {
+    if (current?.case_id === caseId) closeCase();
+    else void refresh();
+  },
+});
+$('cases').addEventListener('click', () => void caseDialog.open());
+
+/** 關閉目前案件：地圖清空、之後開啟 App 不再自動載入（資料保留在手機） */
+function closeCase() {
+  endPick();
+  void panel.close();
+  current = undefined;
+  view.clearCase();
+  status.textContent = '';
+  progress.textContent = '';
+  localStorage.removeItem('lastCase');
+  void refresh();
+}
 
 function pointIds(): string[] {
   return (current?.features ?? [])

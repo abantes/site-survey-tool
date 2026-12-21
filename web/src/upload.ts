@@ -31,7 +31,7 @@ export interface Pending {
   notes: number;
 }
 
-const needsUpload = (n: Note) => n.uploaded_version !== n.updated_at;
+export const needsUpload = (n: Note) => n.uploaded_version !== n.updated_at;
 
 export async function countPending(): Promise<Pending> {
   const photos = await db.photos.where('uploaded').equals(0).count();

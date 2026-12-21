@@ -53,6 +53,7 @@ class Backup:
     case_name: str
     points: list[Point]
     warnings: list[str]
+    routes: list[list[tuple[float, float]]] = field(default_factory=list)
 
 
 def load_backup(source) -> Backup:
@@ -62,8 +63,16 @@ def load_backup(source) -> Backup:
         survey = json.loads(z.read("survey.json").decode("utf-8"))
         case = survey["case"]
         points: dict[str, Point] = {}
+        routes: list[list[tuple[float, float]]] = []
         for f in case["features"]:
-            if f["geometry"]["type"] != "Point":
+            geom = f["geometry"]
+            if geom["type"] == "LineString":
+                routes.append([(float(c[0]), float(c[1])) for c in geom["coordinates"]])
+                continue
+            if geom["type"] == "MultiLineString":
+                routes.extend([(float(c[0]), float(c[1])) for c in line] for line in geom["coordinates"])
+                continue
+            if geom["type"] != "Point":
                 continue
             p = f["properties"]
             lon, lat = f["geometry"]["coordinates"][:2]
@@ -100,7 +109,7 @@ def load_backup(source) -> Backup:
                 continue
             pt.photos.append(Photo(ph["photo_id"], ph.get("taken_at", ""), data))
     ordered = sorted(points.values(), key=lambda p: (p.seq, p.point_id))
-    return Backup(case["case_id"], case.get("case_name", ""), ordered, warnings)
+    return Backup(case["case_id"], case.get("case_name", ""), ordered, warnings, routes)
 
 
 def tw_date(iso: str) -> str:
@@ -222,7 +231,7 @@ def build_docx(template, backup: Backup, coord_mode: str = "twd97",
     for pt in pts:
         map_png = None
         if with_map:
-            map_png = render_map(pt.lon, pt.lat, [c for c in all_lonlat if c != (pt.lon, pt.lat)])
+            map_png = render_map(pt.lon, pt.lat, [c for c in all_lonlat if c != (pt.lon, pt.lat)], backup.routes)
             if map_png is None:
                 notes.append(f"{pt.point_id}：無法下載底圖，位置圖留空")
         chunks = [pt.photos[i:i + PHOTOS_PER_PAGE] for i in range(0, len(pt.photos), PHOTOS_PER_PAGE)] or [[]]
