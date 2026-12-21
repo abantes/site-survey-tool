@@ -1,4 +1,5 @@
 // M3 點位面板：拍照、現況／問題／建議、標記完成。每次輸入自動存到手機。
+import { el } from './dom';
 import { addPhoto, countPhotos, deletePhoto, getNote, listPhotos, saveNote } from './survey';
 import type { PointProps } from './types';
 
@@ -10,16 +11,6 @@ export interface PanelHooks {
 const SAVE_DELAY_MS = 500;
 const RECORDER_KEY = 'recorder';
 
-function el<K extends keyof HTMLElementTagNameMap>(
-  tag: K,
-  props: Partial<HTMLElementTagNameMap[K]> = {},
-  ...children: (Node | string)[]
-): HTMLElementTagNameMap[K] {
-  const node = document.createElement(tag);
-  Object.assign(node, props);
-  node.append(...children);
-  return node;
-}
 
 function field(label: string, control: HTMLElement): HTMLLabelElement {
   return el('label', { className: 'field' }, el('span', { textContent: label }), control);
@@ -125,9 +116,10 @@ export function createPanel(root: HTMLElement, hooks: PanelHooks) {
         const remove = el('button', { type: 'button', className: 'del', textContent: '刪除' });
         remove.addEventListener('click', async () => {
           const last = photos.length === 1;
-          const message = last
-            ? '刪除後此點位將沒有照片' + (done.checked ? '，並取消「完成」標記' : '') + '。確定刪除？'
-            : '確定刪除這張照片？';
+          const message =
+            (last
+              ? '刪除後此點位將沒有照片' + (done.checked ? '，並取消「完成」標記' : '') + '。確定刪除？'
+              : '確定刪除這張照片？') + (p.uploaded ? '\n（已上傳到雲端的檔案不會被刪除）' : '');
           if (!confirm(message)) return;
           await deletePhoto(p.photo_id);
           if (last && done.checked) {
@@ -138,11 +130,13 @@ export function createPanel(root: HTMLElement, hooks: PanelHooks) {
           hooks.onChange(pointId);
         });
         const caption = p.accuracy != null ? `定位誤差約 ${Math.round(p.accuracy)} m` : '未取得定位';
+        const sync = p.uploaded ? '✔ 已上傳' : '待上傳';
         return el(
           'figure',
           {},
           el('img', { src: url, alt: '現勘照片' }),
           el('figcaption', { textContent: caption }),
+          el('figcaption', { className: p.uploaded ? 'synced' : 'unsynced', textContent: sync }),
           remove,
         );
       }),
@@ -188,5 +182,7 @@ export function createPanel(root: HTMLElement, hooks: PanelHooks) {
       await renderPhotos();
     },
     close,
+    /** 上傳狀態改變後，重新顯示目前點位的照片 */
+    reload: () => renderPhotos(),
   };
 }

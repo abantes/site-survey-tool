@@ -1,27 +1,67 @@
 /**
- * 現勘照片接收程式（Google Apps Script）
- * 1. 在編輯器執行一次 setup()，從「執行記錄」複製金鑰。
+ * 現勘接收程式（Google Apps Script）
+ * 1. 在編輯器執行一次 setup()，從「執行記錄」複製金鑰。已有舊版時，重新貼上程式後再執行一次 setup()。
  * 2. 部署 → 新增部署 → 網頁應用程式；執行身分「我」，存取權「所有人」。
+ *    修改程式後要「管理部署作業 → 編輯 → 版本：新版本」才會生效，網址不變。
  * 測試階段只能使用假資料：知道網址與金鑰的人都能寫入。
+ *
+ * 收到兩種請求（JSON，欄位 type）：
+ *   note  點位說明：以「案件代碼＋點位編號」更新同一列，較新的更新時間為準。
+ *   photo 照片：以照片 ID 去重，檔案放在「現勘照片_測試／案件代碼」資料夾。
+ * 沒有 type 的請求視為 photo（相容舊的 upload-test 測試頁）。
  */
-const HEADERS = ['上傳時間', '照片ID', '點位編號', '拍攝時間', '緯度', '經度', '定位誤差m',
-  '現況', '問題', '建議', '記錄人', '照片連結'];
+const SHEET_NOTES = '點位紀錄';
+const SHEET_PHOTOS = '照片';
+const LEGACY_NAME = '舊版測試資料';
+const NOTE_HEADERS = ['案件代碼', '點位編號', '序號', '點位名稱', '類型', '現況', '問題', '建議',
+  '記錄人', '完成', '更新時間(台灣)', '更新時間(UTC)', '上傳時間'];
+const NOTE_TEXT_COLUMNS = [1, 2, 11, 12]; // 設為純文字，避免 001 變成 1、時間被自動轉換
+const PHOTO_HEADERS = ['照片ID', '案件代碼', '點位編號', '拍攝時間(台灣)', '拍攝時間(UTC)', '緯度',
+  '經度', '定位誤差m', '照片連結', '上傳時間'];
+const PHOTO_TEXT_COLUMNS = [1, 2, 3, 4, 5];
 const MAX_BASE64 = 8 * 1024 * 1024; // 約 6 MB 的照片
+const TIME_ZONE = 'Asia/Taipei';
 
 function setup() {
   const props = PropertiesService.getScriptProperties();
   if (!props.getProperty('FOLDER_ID')) {
     props.setProperty('FOLDER_ID', DriveApp.createFolder('現勘照片_測試').getId());
   }
-  if (!props.getProperty('SHEET_ID')) {
-    const book = SpreadsheetApp.create('現勘紀錄_測試');
-    book.getSheets()[0].appendRow(HEADERS);
+  let book;
+  if (props.getProperty('SHEET_ID')) {
+    book = SpreadsheetApp.openById(props.getProperty('SHEET_ID'));
+  } else {
+    book = SpreadsheetApp.create('現勘紀錄_測試');
     props.setProperty('SHEET_ID', book.getId());
   }
+  // 階段 0 的舊工作表（每張照片一列）改名保留，不刪除資料
+  book.getSheets().forEach((sheet) => {
+    const isLegacy = sheet.getLastRow() > 0 && String(sheet.getRange(1, 2).getValue()) === '照片ID' &&
+      sheet.getName() !== SHEET_PHOTOS;
+    if (isLegacy && !book.getSheetByName(LEGACY_NAME)) sheet.setName(LEGACY_NAME);
+  });
+  ensureSheet(book, SHEET_NOTES, NOTE_HEADERS, NOTE_TEXT_COLUMNS);
+  ensureSheet(book, SHEET_PHOTOS, PHOTO_HEADERS, PHOTO_TEXT_COLUMNS);
+  // 新建試算表附帶的空白預設工作表
+  book.getSheets().forEach((sheet) => {
+    const known = [SHEET_NOTES, SHEET_PHOTOS, LEGACY_NAME].indexOf(sheet.getName()) >= 0;
+    if (!known && sheet.getLastRow() === 0 && book.getSheets().length > 1) book.deleteSheet(sheet);
+  });
   if (!props.getProperty('KEY')) {
     props.setProperty('KEY', Utilities.getUuid());
   }
   console.log('金鑰：' + props.getProperty('KEY'));
+}
+
+function ensureSheet(book, name, headers, textColumns) {
+  let sheet = book.getSheetByName(name);
+  if (!sheet) {
+    sheet = book.insertSheet(name);
+    textColumns.forEach((col) => sheet.getRange(1, col, sheet.getMaxRows(), 1).setNumberFormat('@'));
+    sheet.appendRow(headers);
+    sheet.setFrozenRows(1);
+  }
+  return sheet;
 }
 
 function doPost(e) {
@@ -29,34 +69,91 @@ function doPost(e) {
     const data = JSON.parse(e.postData.contents);
     const props = PropertiesService.getScriptProperties();
     const key = props.getProperty('KEY');
-    if (!key || data.key !== key) return reply({ ok: false, error: '金鑰錯誤' });
-    if (!/^[\w-]{1,64}$/.test(data.photo_id || '')) return reply({ ok: false, error: '照片ID格式錯誤' });
+    if (!key || data.key !== key) return reply({ ok: false, code: 'BAD_KEY', error: '金鑰錯誤' });
+    if (!props.getProperty('SHEET_ID')) return reply({ ok: false, error: '尚未執行 setup()' });
     if (!data.point_id) return reply({ ok: false, error: '缺少點位編號' });
-    if (!data.image || data.image.length > MAX_BASE64) return reply({ ok: false, error: '照片缺少或過大' });
+    const type = data.type || 'photo';
+    if (type !== 'note' && type !== 'photo') return reply({ ok: false, error: '未知的類型' });
+    const caseId = cleanId(data.case_id) || 'TEST';
 
     const lock = LockService.getScriptLock();
     lock.waitLock(30000); // 避免多人同時寫入
     try {
-      const sheet = SpreadsheetApp.openById(props.getProperty('SHEET_ID')).getSheets()[0];
-      // 重傳同一張照片時不重複寫入
-      const last = sheet.getLastRow();
-      if (last > 1) {
-        const ids = sheet.getRange(2, 2, last - 1, 1).getValues();
-        if (ids.some((row) => row[0] === data.photo_id)) return reply({ ok: true, duplicate: true });
-      }
-      const blob = Utilities.newBlob(Utilities.base64Decode(data.image), 'image/jpeg',
-        data.photo_id + '.jpg');
-      const file = DriveApp.getFolderById(props.getProperty('FOLDER_ID')).createFile(blob);
-      sheet.appendRow([new Date(), data.photo_id, safe(data.point_id), safe(data.taken_at),
-        number(data.lat), number(data.lon), number(data.accuracy), safe(data.description),
-        safe(data.issue), safe(data.suggestion), safe(data.recorder), file.getUrl()]);
-      return reply({ ok: true });
+      return reply(type === 'note' ? saveNote(props, caseId, data) : savePhoto(props, caseId, data));
     } finally {
       lock.releaseLock();
     }
   } catch (error) {
     return reply({ ok: false, error: String(error.message || error) });
   }
+}
+
+function savePhoto(props, caseId, data) {
+  if (!/^[\w-]{1,64}$/.test(data.photo_id || '')) return { ok: false, error: '照片ID格式錯誤' };
+  if (!data.image || data.image.length > MAX_BASE64) return { ok: false, error: '照片缺少或過大' };
+  const sheet = SpreadsheetApp.openById(props.getProperty('SHEET_ID')).getSheetByName(SHEET_PHOTOS);
+  if (!sheet) return { ok: false, error: '找不到「照片」工作表，請在 Apps Script 重新執行 setup()' };
+
+  // 重傳同一張照片時不重複寫入
+  const last = sheet.getLastRow();
+  if (last > 1) {
+    const ids = sheet.getRange(2, 1, last - 1, 1).getValues();
+    if (ids.some((row) => String(row[0]) === data.photo_id)) return { ok: true, duplicate: true };
+  }
+  // 上次「檔案已建立、試算表尚未寫入」就中斷時，沿用該檔案，不再建第二份
+  const folder = caseFolder(props, caseId);
+  const name = data.photo_id + '.jpg';
+  const existing = folder.getFilesByName(name);
+  const file = existing.hasNext()
+    ? existing.next()
+    : folder.createFile(Utilities.newBlob(Utilities.base64Decode(data.image), 'image/jpeg', name));
+  sheet.appendRow([data.photo_id, caseId, safe(data.point_id), taipei(data.taken_at), safe(data.taken_at),
+    number(data.lat), number(data.lon), number(data.accuracy), file.getUrl(), taipei(new Date().toISOString())]);
+  return { ok: true };
+}
+
+function saveNote(props, caseId, data) {
+  const sheet = SpreadsheetApp.openById(props.getProperty('SHEET_ID')).getSheetByName(SHEET_NOTES);
+  if (!sheet) return { ok: false, error: '找不到「點位紀錄」工作表，請在 Apps Script 重新執行 setup()' };
+  const updatedAt = String(data.updated_at || '');
+  const row = [caseId, safe(data.point_id), number(data.seq), safe(data.name), safe(data.point_type),
+    safe(data.description), safe(data.issue), safe(data.suggestion), safe(data.recorder),
+    data.done ? '是' : '否', taipei(updatedAt), updatedAt, taipei(new Date().toISOString())];
+
+  const last = sheet.getLastRow();
+  if (last > 1) {
+    const rows = sheet.getRange(2, 1, last - 1, NOTE_HEADERS.length).getValues();
+    for (let i = 0; i < rows.length; i++) {
+      if (String(rows[i][0]) === caseId && String(rows[i][1]) === String(data.point_id)) {
+        // 已有相同或較新的版本就不覆蓋，避免舊資料蓋掉新資料
+        if (asIso(rows[i][11]) >= updatedAt) return { ok: true, duplicate: true };
+        sheet.getRange(i + 2, 1, 1, row.length).setValues([row]);
+        return { ok: true };
+      }
+    }
+  }
+  sheet.appendRow(row);
+  return { ok: true };
+}
+
+function caseFolder(props, caseId) {
+  const root = DriveApp.getFolderById(props.getProperty('FOLDER_ID'));
+  const found = root.getFoldersByName(caseId);
+  return found.hasNext() ? found.next() : root.createFolder(caseId);
+}
+
+/** 資料夾名稱只留中英文、數字、底線、連字號 */
+function cleanId(value) {
+  return String(value == null ? '' : value).replace(/[^\w\-一-鿿]/g, '_').slice(0, 64);
+}
+
+function taipei(iso) {
+  const date = new Date(iso);
+  return isNaN(date.getTime()) ? '' : Utilities.formatDate(date, TIME_ZONE, 'yyyy-MM-dd HH:mm:ss');
+}
+
+function asIso(value) {
+  return value instanceof Date ? value.toISOString() : String(value);
 }
 
 /** 避免文字被試算表當成公式執行 */

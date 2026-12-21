@@ -1,4 +1,4 @@
-// M3 現勘紀錄：照片與說明只存手機（IndexedDB），不上傳。
+// M3 現勘紀錄：照片與說明先存手機（IndexedDB），上傳由 upload.ts 負責。
 import Dexie from 'dexie';
 import { db } from './db';
 import type { Note, Photo } from './types';
@@ -65,6 +65,8 @@ export async function addPhoto(
     point_id: pointId,
     taken_at: new Date().toISOString(),
     blob: file,
+    ready: false, // 縮圖與定位處理完才會上傳
+    uploaded: 0,
   };
   await db.photos.add(photo);
   void finishPhoto(photo.photo_id, file, onUpdate);
@@ -74,11 +76,17 @@ export async function addPhoto(
 async function finishPhoto(photoId: string, original: Blob, onUpdate?: () => void) {
   try {
     const [blob, position] = await Promise.all([shrinkImage(original), locate()]);
-    await db.photos.update(photoId, { blob, ...position }); // 已被刪除時不會有任何作用
+    await db.photos.update(photoId, { blob, ...position, ready: true }); // 已被刪除時不會有任何作用
   } catch (error) {
     console.error('照片後處理失敗，保留原檔', error);
+    await db.photos.update(photoId, { ready: true }).catch(() => undefined);
   }
   onUpdate?.();
+}
+
+/** 啟動時呼叫：上次處理到一半就被關閉的照片，保留原檔並標為可上傳，避免永遠卡住。 */
+export async function recoverPhotos(): Promise<void> {
+  await db.photos.where('uploaded').equals(0).filter((p) => !p.ready).modify({ ready: true });
 }
 
 export async function listPhotos(caseId: string, pointId: string): Promise<Photo[]> {
@@ -99,7 +107,9 @@ export function getNote(caseId: string, pointId: string): Promise<Note | undefin
 }
 
 export async function saveNote(note: Note): Promise<void> {
-  await db.notes.put({ ...note, updated_at: new Date().toISOString() });
+  // 保留既有的 uploaded_version，才知道這次修改後需要重傳
+  const old = await db.notes.get([note.case_id, note.point_id]);
+  await db.notes.put({ ...old, ...note, updated_at: new Date().toISOString() });
 }
 
 /** 各點位的照片數與完成狀態。只讀索引鍵，不載入照片內容。 */

@@ -2,7 +2,9 @@ import './style.css';
 import { db } from './db';
 import { createMap } from './map';
 import { createPanel } from './panel';
-import { stateOf, summarize, type PointState } from './survey';
+import { recoverPhotos, stateOf, summarize, type PointState } from './survey';
+import { countPending } from './upload';
+import { createSyncDialog } from './upload-ui';
 import type { CaseFile, PointProps } from './types';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -10,6 +12,7 @@ const status = $('status');
 const progress = $('progress');
 const locStatus = $('loc-status');
 const followBtn = $<HTMLButtonElement>('follow');
+const syncBtn = $<HTMLButtonElement>('sync');
 let current: CaseFile | undefined;
 
 const panel = createPanel($('panel'), { onChange: () => void refresh() });
@@ -28,8 +31,27 @@ const view = createMap($('map'), {
 });
 followBtn.addEventListener('click', () => view.toggleFollow());
 
+const sync = createSyncDialog($<HTMLDialogElement>('sync-dialog'), {
+  getCaseId: () => current?.case_id,
+  getPointIds: () => pointIds(),
+  onChange() {
+    void refresh();
+    void panel.reload();
+  },
+});
+syncBtn.addEventListener('click', () => void sync.open());
+
+function pointIds(): string[] {
+  return (current?.features ?? [])
+    .filter((f) => f.geometry.type === 'Point')
+    .map((f) => (f.properties as PointProps).point_id);
+}
+
 /** 重新計算點位顏色與「已完成 X／總共 Y」 */
 async function refresh() {
+  const left = await countPending();
+  const n = left.photos + left.notes;
+  syncBtn.textContent = n ? `上傳／備份（待傳 ${n}）` : '上傳／備份';
   if (!current) return;
   const summary = await summarize(current.case_id);
   const states = new Map<string, PointState>();
@@ -83,6 +105,9 @@ $('sample').addEventListener('click', async () => {
 
 // 請瀏覽器盡量不要清除照片與紀錄
 void navigator.storage?.persist?.();
+
+// 上次處理到一半就被關閉的照片：標為可上傳
+void recoverPhotos().then(() => refresh());
 
 // 重新開啟時載回上次的案件
 const lastId = localStorage.getItem('lastCase');
