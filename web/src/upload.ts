@@ -31,12 +31,30 @@ export interface Pending {
   notes: number;
 }
 
-export const needsUpload = (n: Note) => n.uploaded_version !== n.updated_at;
+/** 點位座標字串 "經度,緯度"（小數 6 位）；找不到點位時回傳空字串 */
+export function pointPos(caseFile: CaseFile | undefined, pointId: string): string {
+  const feature = caseFile?.features.find(
+    (f) => f.geometry.type === 'Point' && (f.properties as PointProps | null)?.point_id === pointId,
+  );
+  if (!feature || feature.geometry.type !== 'Point') return '';
+  const [lon, lat] = feature.geometry.coordinates;
+  return `${lon.toFixed(6)},${lat.toFixed(6)}`;
+}
+
+/** 說明有修改，或點位座標與上次上傳的不同（例如移動了臨時點位、舊版上傳時還沒有座標）就需要上傳 */
+export const needsUpload = (n: Note, pos = '') =>
+  n.uploaded_version !== n.updated_at || (pos !== '' && n.uploaded_pos !== pos);
+
+async function pendingNotes(): Promise<{ note: Note; pos: string }[]> {
+  const cases = new Map((await db.cases.toArray()).map((c) => [c.case_id, c]));
+  return (await db.notes.toArray())
+    .map((note) => ({ note, pos: pointPos(cases.get(note.case_id), note.point_id) }))
+    .filter(({ note, pos }) => needsUpload(note, pos));
+}
 
 export async function countPending(): Promise<Pending> {
   const photos = await db.photos.where('uploaded').equals(0).count();
-  const notes = (await db.notes.toArray()).filter(needsUpload).length;
-  return { photos, notes };
+  return { photos, notes: (await pendingNotes()).length };
 }
 
 export interface Failure {
@@ -141,7 +159,7 @@ export function createUploader(onState: (state: UploadState) => void) {
     running = true;
     stopRequested = false;
     try {
-      const notes = (await db.notes.toArray()).filter(needsUpload);
+      const notes = await pendingNotes();
       state.total = notes.length + (await db.photos.where('uploaded').equals(0).count());
       state.message = state.total ? '上傳中…' : '沒有需要上傳的資料。';
       emit();
@@ -170,7 +188,7 @@ export function createUploader(onState: (state: UploadState) => void) {
       };
 
       // 1) 點位說明
-      for (const note of notes) {
+      for (const { note, pos } of notes) {
         if (stopRequested) break;
         const caseFile = await caseOf(note.case_id);
         const info = pointInfo(caseFile, note.point_id);
@@ -184,6 +202,8 @@ export function createUploader(onState: (state: UploadState) => void) {
               seq: info.seq ?? '',
               name: info.name ?? '',
               point_type: info.type ?? '',
+              lon: pos ? Number(pos.split(',')[0]) : '',
+              lat: pos ? Number(pos.split(',')[1]) : '',
               description: note.description,
               issue: note.issue,
               suggestion: note.suggestion,
@@ -193,7 +213,7 @@ export function createUploader(onState: (state: UploadState) => void) {
             }),
           );
           // 只記錄「這次送出的版本」；上傳期間若又被修改，仍會維持待上傳
-          await db.notes.update([note.case_id, note.point_id], { uploaded_version: note.updated_at });
+          await db.notes.update([note.case_id, note.point_id], { uploaded_version: note.updated_at, uploaded_pos: pos });
           state.done += 1;
           consecutiveFailures = 0;
         } catch (error) {

@@ -9,7 +9,7 @@
  * 測試階段只能使用假資料：知道網址與金鑰的人都能寫入。
  *
  * 收到兩種請求（JSON，欄位 type）：
- *   note  點位說明：以「案件代碼＋點位編號」更新同一列，較新的更新時間為準。
+ *   note  點位說明：以「案件代碼＋點位編號」更新同一列，較新的更新時間為準；座標有變動（移動臨時點位）時也覆蓋同一列。
  *   photo 照片：以照片 ID 去重，檔案放在「現勘照片_測試／案件代碼」資料夾。
  * 沒有 type 的請求視為 photo（相容舊的 upload-test 測試頁）。
  */
@@ -17,7 +17,7 @@ const SHEET_NOTES = '點位紀錄';
 const SHEET_PHOTOS = '照片';
 const LEGACY_NAME = '舊版測試資料';
 const NOTE_HEADERS = ['案件代碼', '點位編號', '序號', '點位名稱', '類型', '現況', '問題', '建議',
-  '記錄人', '完成', '更新時間(台灣)', '更新時間(UTC)', '上傳時間'];
+  '記錄人', '完成', '更新時間(台灣)', '更新時間(UTC)', '上傳時間', '緯度', '經度'];
 const NOTE_TEXT_COLUMNS = [1, 2, 11, 12]; // 設為純文字，避免 001 變成 1、時間被自動轉換
 const PHOTO_HEADERS = ['照片ID', '案件代碼', '點位編號', '拍攝時間(台灣)', '拍攝時間(UTC)', '緯度',
   '經度', '定位誤差m', '照片連結', '上傳時間'];
@@ -47,7 +47,7 @@ function setup() {
       sheet.getName() !== SHEET_PHOTOS;
     if (isLegacy && !book.getSheetByName(LEGACY_NAME)) sheet.setName(LEGACY_NAME);
   });
-  ensureSheet(book, SHEET_NOTES, NOTE_HEADERS, NOTE_TEXT_COLUMNS);
+  ensureColumns(ensureSheet(book, SHEET_NOTES, NOTE_HEADERS, NOTE_TEXT_COLUMNS), NOTE_HEADERS);
   ensureSheet(book, SHEET_PHOTOS, PHOTO_HEADERS, PHOTO_TEXT_COLUMNS);
   // 新建試算表附帶的空白預設工作表
   book.getSheets().forEach((sheet) => {
@@ -83,6 +83,14 @@ function storageProblem(props) {
   if (missing.length) return missing.join('與') + '已被刪除或在垃圾桶，請在 Apps Script 執行 setup() 重建';
   cache.put(STORAGE_CACHE, bookId + folderId, 60);
   return '';
+}
+
+/** 舊版試算表的「點位紀錄」少了後面新增的欄位時，補上標題（不動既有資料） */
+function ensureColumns(sheet, headers) {
+  const have = sheet.getLastColumn();
+  if (have < headers.length) {
+    sheet.getRange(1, have + 1, 1, headers.length - have).setValues([headers.slice(have)]);
+  }
 }
 
 function ensureSheet(book, name, headers, textColumns) {
@@ -148,18 +156,24 @@ function savePhoto(props, caseId, data) {
 function saveNote(props, caseId, data) {
   const sheet = SpreadsheetApp.openById(props.getProperty('SHEET_ID')).getSheetByName(SHEET_NOTES);
   if (!sheet) return { ok: false, error: '找不到「點位紀錄」工作表，請在 Apps Script 重新執行 setup()' };
+  ensureColumns(sheet, NOTE_HEADERS); // 舊試算表自動補上「緯度」「經度」欄
   const updatedAt = String(data.updated_at || '');
+  const lat = number(data.lat);
+  const lon = number(data.lon);
   const row = [caseId, safe(data.point_id), number(data.seq), safe(data.name), safe(data.point_type),
     safe(data.description), safe(data.issue), safe(data.suggestion), safe(data.recorder),
-    data.done ? '是' : '否', taipei(updatedAt), updatedAt, taipei(new Date().toISOString())];
+    data.done ? '是' : '否', taipei(updatedAt), updatedAt, taipei(new Date().toISOString()), lat, lon];
 
   const last = sheet.getLastRow();
   if (last > 1) {
     const rows = sheet.getRange(2, 1, last - 1, NOTE_HEADERS.length).getValues();
     for (let i = 0; i < rows.length; i++) {
       if (String(rows[i][0]) === caseId && String(rows[i][1]) === String(data.point_id)) {
-        // 已有相同或較新的版本就不覆蓋，避免舊資料蓋掉新資料
-        if (asIso(rows[i][11]) >= updatedAt) return { ok: true, duplicate: true };
+        const existing = asIso(rows[i][11]);
+        // 較舊的版本不覆蓋，避免舊資料蓋掉新資料
+        if (existing > updatedAt) return { ok: true, duplicate: true };
+        // 版本相同時，只有「帶了座標且與現有不同」（例如移動了點位）才覆蓋同一列
+        if (existing === updatedAt && !coordsChanged(rows[i], lat, lon)) return { ok: true, duplicate: true };
         sheet.getRange(i + 2, 1, 1, row.length).setValues([row]);
         return { ok: true };
       }
@@ -167,6 +181,13 @@ function saveNote(props, caseId, data) {
   }
   sheet.appendRow(row);
   return { ok: true };
+}
+
+/** 傳來的座標與該列現有的座標不同（傳來的沒有座標時視為沒有變更） */
+function coordsChanged(rowValues, lat, lon) {
+  if (lat === '' || lon === '') return false;
+  const same = (a, b) => a !== '' && Math.abs(Number(a) - b) < 1e-7;
+  return !(same(rowValues[13], lat) && same(rowValues[14], lon));
 }
 
 function caseFolder(props, caseId) {

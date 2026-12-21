@@ -43,4 +43,6 @@ export interface Note {
   done: boolean;
   /** 最近一次成功上傳的 updated_at；與 updated_at 不同代表有修改待上傳 */
   uploaded_version?: string;
+  /** 最近一次成功上傳時，點位座標（"經度,緯度"）；與目前座標不同代表要重傳（移動臨時點位後） */
+  uploaded_pos?: string;
 }

@@ -65,10 +65,18 @@ export function createPanel(root: HTMLElement, hooks: PanelHooks) {
     el('label', { className: 'done' }, done, ' 標記完成'),
   );
 
-  async function flush() {
+  // 上次存檔（或剛開啟）時的欄位內容；沒有改動就不存檔，也就不會產生待上傳的紀錄
+  let saved = '';
+  const snapshot = () =>
+    JSON.stringify([description.value, issue.value, suggestion.value, recorder.value.trim(), done.checked]);
+
+  /** force：內容沒變也要存（例如剛拍照，要讓這個點位有一筆紀錄帶著記錄人） */
+  async function flush(force = false) {
     window.clearTimeout(timer);
     timer = undefined;
     if (!cur) return;
+    if (!force && snapshot() === saved) return;
+    saved = snapshot();
     await saveNote({
       case_id: cur.caseId,
       point_id: cur.pointId,
@@ -160,6 +168,7 @@ export function createPanel(root: HTMLElement, hooks: PanelHooks) {
     for (const file of files) {
       await addPhoto(caseId, pointId, file, () => void renderPhotos());
     }
+    await flush(true); // 拍了照就建立這個點位的紀錄（含記錄人）
     await renderPhotos();
     hooks.onChange(pointId);
   });
@@ -202,6 +211,7 @@ export function createPanel(root: HTMLElement, hooks: PanelHooks) {
       suggestion.value = note?.suggestion ?? '';
       recorder.value = note?.recorder ?? localStorage.getItem(RECORDER_KEY) ?? '';
       done.checked = note?.done ?? false;
+      saved = snapshot();
       root.classList.remove('collapsed');
       foldBtn.textContent = '▾ 收合';
       root.hidden = false;

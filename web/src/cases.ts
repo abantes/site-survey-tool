@@ -1,6 +1,6 @@
 // 手機上的案件管理：列出、刪除（資料都在 IndexedDB）
 import { db } from './db';
-import { needsUpload } from './upload';
+import { needsUpload, pointPos } from './upload';
 import type { PointProps } from './types';
 
 export interface CaseInfo {
@@ -31,7 +31,7 @@ export async function listCases(): Promise<CaseInfo[]> {
         done: myNotes.filter((n) => n.done && ids.has(n.point_id)).length,
         photos: myPhotos.length,
         pendingPhotos: myPhotos.filter((p) => p.uploaded === 0).length,
-        pendingNotes: myNotes.filter(needsUpload).length,
+        pendingNotes: myNotes.filter((n) => needsUpload(n, pointPos(c, n.point_id))).length,
       };
     })
     .sort((a, b) => a.name.localeCompare(b.name, 'zh-Hant'));
