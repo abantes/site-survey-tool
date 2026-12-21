@@ -3,6 +3,9 @@
  * 1. 在編輯器執行一次 setup()，從「執行記錄」複製金鑰。已有舊版時，重新貼上程式後再執行一次 setup()。
  * 2. 部署 → 新增部署 → 網頁應用程式；執行身分「我」，存取權「所有人」。
  *    修改程式後要「管理部署作業 → 編輯 → 版本：新版本」才會生效，網址不變。
+ *
+ * 若在雲端硬碟刪除了試算表或照片資料夾（含丟進垃圾桶），上傳會回「請執行 setup()」；
+ * 重新執行 setup() 會自動重建，網址與金鑰不變。舊資料不會自動搬移。
  * 測試階段只能使用假資料：知道網址與金鑰的人都能寫入。
  *
  * 收到兩種請求（JSON，欄位 type）：
@@ -24,16 +27,20 @@ const TIME_ZONE = 'Asia/Taipei';
 
 function setup() {
   const props = PropertiesService.getScriptProperties();
-  if (!props.getProperty('FOLDER_ID')) {
+  // 資料夾或試算表被刪除（或在垃圾桶）時，重新建立並更新記錄的 ID
+  if (!props.getProperty('FOLDER_ID') || !folderUsable(props.getProperty('FOLDER_ID'))) {
+    if (props.getProperty('FOLDER_ID')) console.log('照片資料夾已不存在或在垃圾桶，已重新建立');
     props.setProperty('FOLDER_ID', DriveApp.createFolder('現勘照片_測試').getId());
   }
   let book;
-  if (props.getProperty('SHEET_ID')) {
+  if (props.getProperty('SHEET_ID') && fileUsable(props.getProperty('SHEET_ID'))) {
     book = SpreadsheetApp.openById(props.getProperty('SHEET_ID'));
   } else {
+    if (props.getProperty('SHEET_ID')) console.log('試算表已不存在或在垃圾桶，已重新建立（舊資料不會自動搬移）');
     book = SpreadsheetApp.create('現勘紀錄_測試');
     props.setProperty('SHEET_ID', book.getId());
   }
+  CacheService.getScriptCache().remove(STORAGE_CACHE);
   // 階段 0 的舊工作表（每張照片一列）改名保留，不刪除資料
   book.getSheets().forEach((sheet) => {
     const isLegacy = sheet.getLastRow() > 0 && String(sheet.getRange(1, 2).getValue()) === '照片ID' &&
@@ -53,6 +60,31 @@ function setup() {
   console.log('金鑰：' + props.getProperty('KEY'));
 }
 
+const STORAGE_CACHE = 'storage_ok';
+
+function fileUsable(id) {
+  try { return !DriveApp.getFileById(id).isTrashed(); } catch (error) { return false; }
+}
+
+function folderUsable(id) {
+  try { return !DriveApp.getFolderById(id).isTrashed(); } catch (error) { return false; }
+}
+
+/** 試算表或照片資料夾被刪除／丟進垃圾桶時回傳說明（正常回傳空字串）。結果快取 60 秒，避免每次上傳都查。 */
+function storageProblem(props) {
+  const bookId = props.getProperty('SHEET_ID');
+  const folderId = props.getProperty('FOLDER_ID');
+  if (!bookId || !folderId) return '尚未執行 setup()';
+  const cache = CacheService.getScriptCache();
+  if (cache.get(STORAGE_CACHE) === bookId + folderId) return '';
+  const missing = [];
+  if (!fileUsable(bookId)) missing.push('試算表「現勘紀錄_測試」');
+  if (!folderUsable(folderId)) missing.push('照片資料夾「現勘照片_測試」');
+  if (missing.length) return missing.join('與') + '已被刪除或在垃圾桶，請在 Apps Script 執行 setup() 重建';
+  cache.put(STORAGE_CACHE, bookId + folderId, 60);
+  return '';
+}
+
 function ensureSheet(book, name, headers, textColumns) {
   let sheet = book.getSheetByName(name);
   if (!sheet) {
@@ -70,7 +102,8 @@ function doPost(e) {
     const props = PropertiesService.getScriptProperties();
     const key = props.getProperty('KEY');
     if (!key || data.key !== key) return reply({ ok: false, code: 'BAD_KEY', error: '金鑰錯誤' });
-    if (!props.getProperty('SHEET_ID')) return reply({ ok: false, error: '尚未執行 setup()' });
+    const problem = storageProblem(props);
+    if (problem) return reply({ ok: false, code: 'STORAGE_MISSING', error: problem });
     if (!data.point_id) return reply({ ok: false, error: '缺少點位編號' });
     const type = data.type || 'photo';
     if (type !== 'note' && type !== 'photo') return reply({ ok: false, error: '未知的類型' });
