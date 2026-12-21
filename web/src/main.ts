@@ -2,7 +2,8 @@ import './style.css';
 import { db } from './db';
 import { createMap } from './map';
 import { createPanel } from './panel';
-import { recoverPhotos, stateOf, summarize, type PointState } from './survey';
+import { deletePointData, recoverPhotos, stateOf, summarize, type PointState } from './survey';
+import { addTempPoint, carryTempPoints, moveTempPoint, pointFeatures, removeTempPoint } from './temp';
 import { countPending } from './upload';
 import { createSyncDialog } from './upload-ui';
 import { el } from './dom';
@@ -17,7 +18,11 @@ const followBtn = $<HTMLButtonElement>('follow');
 const syncBtn = $<HTMLButtonElement>('sync');
 let current: CaseFile | undefined;
 
-const panel = createPanel($('panel'), { onChange: () => void refresh() });
+const panel = createPanel($('panel'), {
+  onChange: () => void refresh(),
+  onMove: (pointId) => startMove(pointId),
+  onRemove: (pointId) => void removeTemp(pointId),
+});
 const view = createMap($('map'), {
   onLocate(text, kind) {
     locStatus.textContent = text;
@@ -108,6 +113,16 @@ async function load(text: string, fileName = '') {
         throw new Error('不是案件檔格式');
       }
     }
+    // 重新匯入同一案件時保留現場新增的臨時點位
+    const merged = carryTempPoints(await db.cases.get(data.case_id), data);
+    if (merged.conflicts.length) {
+      throw new KmlError(
+        '此案件已有現場新增的臨時點位，與新檔的編號相同，匯入已取消（原資料不變）',
+        merged.conflicts.map((id) => `新檔已有編號 ${id}，請先把它改成其他編號再匯入`),
+      );
+    }
+    data = merged.data;
+    if (merged.carried) note += `（保留 ${merged.carried} 個臨時點位）`;
     await db.cases.put(data);
     localStorage.setItem('lastCase', data.case_id);
     show(data);
@@ -123,12 +138,125 @@ async function load(text: string, fileName = '') {
 }
 
 $<HTMLInputElement>('case-file').addEventListener('change', async (e) => {
-  const file = (e.target as HTMLInputElement).files?.[0];
+  const input = e.target as HTMLInputElement;
+  const file = input.files?.[0];
+  input.value = ''; // 清掉選取，之後再選同一個檔名（例如改過重新匯出的 KML）也會觸發匯入
   if (file) await load(await file.text(), file.name);
 });
 $('sample').addEventListener('click', async () => {
   await load(await (await fetch('./sample-case.geojson')).text());
 });
+
+// ---- 臨時點位 ----
+const banner = $('pick-banner');
+const tempDialog = $<HTMLDialogElement>('temp-dialog');
+
+function endPick() {
+  view.cancelPick();
+  banner.hidden = true;
+  banner.replaceChildren();
+}
+
+async function saveCase(next: CaseFile) {
+  await db.cases.put(next);
+  current = next;
+  view.showCase(next, { fit: false });
+  await refresh();
+}
+
+function whereText(loc: { lat: number; lon: number; accuracy?: number }, source: string): string {
+  return `${source}（${loc.lat.toFixed(6)}, ${loc.lon.toFixed(6)}）` + (loc.accuracy ? `，定位誤差約 ${Math.round(loc.accuracy)} 公尺` : '');
+}
+
+/** 輸入名稱、確認位置後建立 */
+function openCreateDialog(loc: { lat: number; lon: number; accuracy?: number }, source: string) {
+  const name = el('input', { type: 'text', placeholder: '可留空，預設為「臨時點位」' });
+  const create = el('button', { type: 'button', textContent: '建立' });
+  const pick = el('button', { type: 'button', textContent: '改在地圖上點選' });
+  const cancel = el('button', { type: 'button', textContent: '取消' });
+  tempDialog.replaceChildren(
+    el('h2', {}, '新增臨時點位'),
+    el('p', { className: 'msg' }, whereText(loc, source)),
+    el('label', {}, '名稱', name),
+    create, pick, cancel,
+  );
+  cancel.onclick = () => tempDialog.close();
+  pick.onclick = () => {
+    tempDialog.close();
+    startPlacing();
+  };
+  create.onclick = async () => {
+    if (!current) return;
+    const { data, point } = addTempPoint(current, { lat: loc.lat, lon: loc.lon, name: name.value });
+    tempDialog.close();
+    await saveCase(data);
+    status.textContent = `已新增 ${point.point_id}`;
+    void panel.open(data.case_id, point, loc.lat, loc.lon);
+  };
+  tempDialog.showModal();
+}
+
+/** 請使用者點地圖選位置 */
+function startPlacing() {
+  void panel.close();
+  const cancel = el('button', { type: 'button', textContent: '取消' });
+  cancel.onclick = endPick;
+  banner.replaceChildren(el('span', {}, '請點選地圖上的臨時點位位置'), cancel);
+  banner.hidden = false;
+  view.startPick((lat, lon) => {
+    endPick();
+    openCreateDialog({ lat, lon }, '地圖上點選的位置');
+  });
+}
+
+$('add-temp').addEventListener('click', () => {
+  if (!current) {
+    status.textContent = '請先匯入案件，再新增臨時點位';
+    return;
+  }
+  const loc = view.getLocation();
+  if (loc) openCreateDialog(loc, '目前位置');
+  else startPlacing();
+});
+
+/** 移動臨時點位：點地圖即移到該處，可重複點選調整，按「完成」結束 */
+function startMove(pointId: string) {
+  if (!current) return;
+  panel.setFolded(true); // 露出地圖
+  const text = el('span', {}, `移動 ${pointId}：點選地圖上的新位置`);
+  const useMe = el('button', { type: 'button', textContent: '用目前位置' });
+  const finish = el('button', { type: 'button', textContent: '完成' });
+  banner.replaceChildren(text, useMe, finish);
+  banner.hidden = false;
+  const apply = async (lat: number, lon: number) => {
+    if (!current) return;
+    await saveCase(moveTempPoint(current, pointId, lat, lon));
+    text.textContent = `${pointId} 已移到（${lat.toFixed(6)}, ${lon.toFixed(6)}），可再點選調整`;
+  };
+  view.startPick((lat, lon) => void apply(lat, lon));
+  useMe.onclick = () => {
+    const loc = view.getLocation();
+    if (loc) void apply(loc.lat, loc.lon);
+    else text.textContent = '尚未取得定位，請改點選地圖';
+  };
+  finish.onclick = () => {
+    endPick();
+    const f = current && pointFeatures(current).find((x) => x.properties.point_id === pointId);
+    if (current && f) {
+      const [lon, lat] = f.geometry.coordinates;
+      void panel.open(current.case_id, f.properties, lat, lon);
+    }
+  };
+}
+
+async function removeTemp(pointId: string) {
+  if (!current) return;
+  const caseId = current.case_id;
+  await panel.close();
+  await deletePointData(caseId, pointId);
+  await saveCase(removeTempPoint(current, pointId));
+  status.textContent = `已刪除臨時點位 ${pointId}`;
+}
 
 // 請瀏覽器盡量不要清除照片與紀錄
 void navigator.storage?.persist?.();

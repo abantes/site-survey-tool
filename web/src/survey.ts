@@ -102,6 +102,14 @@ export function deletePhoto(photoId: string): Promise<void> {
   return db.photos.delete(photoId);
 }
 
+/** 刪除某點位在手機上的照片與說明（臨時點位刪除時用；雲端已上傳的不會被刪） */
+export async function deletePointData(caseId: string, pointId: string): Promise<void> {
+  await db.transaction('rw', db.photos, db.notes, async () => {
+    await db.photos.where('[case_id+point_id]').equals([caseId, pointId]).delete();
+    await db.notes.delete([caseId, pointId]);
+  });
+}
+
 export function getNote(caseId: string, pointId: string): Promise<Note | undefined> {
   return db.notes.get([caseId, pointId]);
 }

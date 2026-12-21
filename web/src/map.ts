@@ -40,6 +40,9 @@ export function createMap(element: HTMLElement, hooks: MapHooks = {}) {
   let dot: L.CircleMarker | undefined;
   let ring: L.Circle | undefined;
   let last: L.LatLng | undefined;
+  let lastAccuracy = 0;
+  let picker: ((lat: number, lon: number) => void) | undefined;
+  let tempIds = new Set<string>();
   let following = false;
   let error: { code: number } | undefined;
 
@@ -55,6 +58,7 @@ export function createMap(element: HTMLElement, hooks: MapHooks = {}) {
   map.on('locationfound', (e: L.LocationEvent) => {
     error = undefined;
     last = e.latlng;
+    lastAccuracy = e.accuracy;
     if (!dot) {
       dot = L.circleMarker(e.latlng, {
         radius: 8, color: '#fff', weight: 2, fillColor: '#1a73e8', fillOpacity: 1, interactive: false,
@@ -102,6 +106,7 @@ export function createMap(element: HTMLElement, hooks: MapHooks = {}) {
   };
   // 手指很難剛好點在圓點上：點在點位附近（SNAP_PX 像素內）就選最近的那一個
   map.on('click', (e: L.LeafletMouseEvent) => {
+    if (picker) return picker(e.latlng.lat, e.latlng.lng);
     let best: (typeof points)[number] | undefined;
     let bestDistance = SNAP_PX;
     for (const item of points) {
@@ -113,33 +118,53 @@ export function createMap(element: HTMLElement, hooks: MapHooks = {}) {
     }
     if (best) selectPoint(best.p, best.lat, best.lon);
   });
-  const paint = (marker: L.CircleMarker, state: PointState) =>
-    marker.setStyle({ color: '#fff', weight: 2, fillColor: STATE_COLOR[state], fillOpacity: 0.9 });
+  const paint = (marker: L.CircleMarker, state: PointState, temp = false) =>
+    marker.setStyle(
+      temp
+        ? { color: '#000', weight: 3, dashArray: '4 3', fillColor: STATE_COLOR[state], fillOpacity: 0.9 } // 臨時點位：黑色虛線外框
+        : { color: '#fff', weight: 2, dashArray: undefined, fillColor: STATE_COLOR[state], fillOpacity: 0.9 },
+    );
   return {
-    showCase(data: CaseFile) {
+    /** fit＝false 時不改變地圖視野（新增、移動、刪除臨時點位後重畫用） */
+    showCase(data: CaseFile, opts: { fit?: boolean } = {}) {
       layer?.remove();
       markers = new Map();
       points = [];
+      tempIds = new Set();
       layer =L.geoJSON(data, {
         pointToLayer: (_f, latlng) => L.circleMarker(latlng, { radius: 14, bubblingMouseEvents: false }), // 直徑約 28px；點到圓點本身不再往地圖傳
         onEachFeature: (feature, item) => {
           if (feature.geometry.type !== 'Point') return;
           const p = feature.properties as PointProps;
           const [lon, lat] = feature.geometry.coordinates;
-          item.bindTooltip(escape(p.point_id), { permanent: true, direction: 'top' });
+          if (p.temp) tempIds.add(p.point_id);
+          item.bindTooltip(escape(p.point_id) + (p.temp ? '（臨時）' : ''), { permanent: true, direction: 'top' });
           markers.set(p.point_id, item as L.CircleMarker);
-          paint(item as L.CircleMarker, 'empty');
+          paint(item as L.CircleMarker, 'empty', !!p.temp);
           points.push({ p, lat, lon });
-          item.on('click', () => selectPoint(p, lat, lon));
+          item.on('click', (e: L.LeafletMouseEvent) => (picker ? picker(e.latlng.lat, e.latlng.lng) : selectPoint(p, lat, lon)));
         },
       }).addTo(map);
       // 路線常會穿過點位，點位要疊在路線上方才點得到
       markers.forEach((marker) => marker.bringToFront());
-      map.fitBounds(layer.getBounds(), { padding: [30, 30] });
+      if (opts.fit !== false) map.fitBounds(layer.getBounds(), { padding: [30, 30] });
     },
     /** 依各點位狀態著色；沒有紀錄的點位視為 empty */
     setStates(states: Map<string, PointState>) {
-      markers.forEach((marker, id) => paint(marker, states.get(id) ?? 'empty'));
+      markers.forEach((marker, id) => paint(marker, states.get(id) ?? 'empty', tempIds.has(id)));
+    },
+    /** 目前定位（還沒定位到時為 undefined） */
+    getLocation: () => (last ? { lat: last.lat, lon: last.lng, accuracy: lastAccuracy } : undefined),
+    /** 進入「點選地圖位置」模式：每次點地圖（或點位）都呼叫 onPick，直到 cancelPick */
+    startPick(onPick: (lat: number, lon: number) => void) {
+      picker = onPick;
+      element.classList.add('picking');
+      setTimeout(() => map.invalidateSize(), 0); // 上方提示列出現會改變地圖高度
+    },
+    cancelPick() {
+      picker = undefined;
+      element.classList.remove('picking');
+      setTimeout(() => map.invalidateSize(), 0);
     },
     /** 「定位到我」：第一次按下移到目前位置並開始跟隨，再按一次取消跟隨 */
     toggleFollow() {

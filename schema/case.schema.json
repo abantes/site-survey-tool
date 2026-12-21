@@ -32,7 +32,8 @@
                   "seq": { "type": "integer" },
                   "name": { "type": "string" },
                   "type": { "type": "string" },
-                  "check_item": { "type": "string" }
+                  "check_item": { "type": "string" },
+                  "temp": { "type": "boolean", "description": "現場新增的臨時點位（由圖台產生，不來自 KML）" }
                 }
               }
             }

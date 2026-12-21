@@ -5,6 +5,8 @@ export interface PointProps {
   name?: string;
   type?: string;
   check_item?: string;
+  /** 現場新增的臨時點位 */
+  temp?: boolean;
 }
 
 export interface CaseFile {

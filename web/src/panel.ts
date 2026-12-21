@@ -6,6 +6,10 @@ import type { PointProps } from './types';
 export interface PanelHooks {
   /** 此點位的照片或說明有變動 */
   onChange(pointId: string): void;
+  /** 臨時點位：移動位置 */
+  onMove?(pointId: string): void;
+  /** 臨時點位：刪除（已經過確認） */
+  onRemove?(pointId: string): void;
 }
 
 const SAVE_DELAY_MS = 500;
@@ -30,6 +34,9 @@ export function createPanel(root: HTMLElement, hooks: PanelHooks) {
     foldBtn.textContent = folded ? '▴ 展開' : '▾ 收合';
   });
   const info = el('p', { className: 'info' });
+  const moveBtn = el('button', { type: 'button', textContent: '📍 移動位置' });
+  const removeBtn = el('button', { type: 'button', className: 'danger', textContent: '刪除此臨時點位' });
+  const tempBar = el('div', { className: 'temp-actions', hidden: true }, moveBtn, removeBtn);
   const nav = el('a', { target: '_blank', rel: 'noopener', textContent: 'Google 地圖導航' });
   const warn = el('p', { className: 'warn', hidden: true, textContent: '⚠ 此點位尚無照片（每點至少需要 1 張）' });
   const count = el('span', { className: 'count' });
@@ -46,6 +53,7 @@ export function createPanel(root: HTMLElement, hooks: PanelHooks) {
   root.replaceChildren(
     el('div', { className: 'bar' }, title, foldBtn, closeBtn),
     info,
+    tempBar,
     nav,
     warn,
     el('div', { className: 'photos-head' }, camBtn, count, camera),
@@ -156,6 +164,23 @@ export function createPanel(root: HTMLElement, hooks: PanelHooks) {
     hooks.onChange(pointId);
   });
 
+  moveBtn.addEventListener('click', () => {
+    if (cur) hooks.onMove?.(cur.pointId);
+  });
+  removeBtn.addEventListener('click', async () => {
+    if (!cur) return;
+    const { caseId, pointId } = cur;
+    const photos = await countPhotos(caseId, pointId);
+    const ok = confirm(
+      `確定刪除臨時點位 ${pointId}？\n手機上這個點位的 ${photos} 張照片與說明會一併刪除，無法復原。\n（已上傳到雲端的檔案不會被刪除）`,
+    );
+    if (!ok) return;
+    window.clearTimeout(timer);
+    timer = undefined;
+    cur = undefined; // 不要再把說明存回去
+    hooks.onRemove?.(pointId);
+  });
+
   closeBtn.addEventListener('click', () => void close());
   async function close() {
     await flush();
@@ -169,6 +194,7 @@ export function createPanel(root: HTMLElement, hooks: PanelHooks) {
       cur = { caseId, pointId: p.point_id };
       title.textContent = `${p.point_id} ${p.name ?? ''}`.trim();
       info.textContent = [p.type, p.check_item].filter(Boolean).join('｜');
+      tempBar.hidden = !p.temp;
       nav.href = `https://www.google.com/maps/dir/?api=1&destination=${lat},${lon}`;
       const note = await getNote(caseId, p.point_id);
       description.value = note?.description ?? '';
@@ -182,6 +208,11 @@ export function createPanel(root: HTMLElement, hooks: PanelHooks) {
       await renderPhotos();
     },
     close,
+    /** 收合或展開面板（移動位置時收合，露出地圖） */
+    setFolded(folded: boolean) {
+      root.classList.toggle('collapsed', folded);
+      foldBtn.textContent = folded ? '▴ 展開' : '▾ 收合';
+    },
     /** 上傳狀態改變後，重新顯示目前點位的照片 */
     reload: () => renderPhotos(),
   };
