@@ -26,6 +26,9 @@ const FOLLOW_MIN_ZOOM = 17;
 
 export function createMap(element: HTMLElement, hooks: MapHooks = {}) {
   const map = L.map(element).setView([23.7, 121], 7);
+  // 手指點擊時常會輕微滑動；Leaflet 預設超過 3px 就當成拖曳而吃掉點擊，造成要點很多次。
+  // clickTolerance 沒有列在 MapOptions 型別中，只能直接設定拖曳元件。
+  (map.dragging as unknown as { _draggable?: { options: { clickTolerance: number } } })._draggable!.options.clickTolerance = 12;
   // 國土測繪中心臺灣通用電子地圖；正式使用前請確認使用條款
   L.tileLayer('https://wmts.nlsc.gov.tw/wmts/EMAP/default/GoogleMapsCompatible/{z}/{y}/{x}', {
     maxZoom: 20,
