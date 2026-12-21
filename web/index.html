@@ -7,7 +7,7 @@
 </head>
 <body>
   <header>
-    <label>匯入案件檔 <input id="case-file" type="file" accept=".geojson,.json"></label>
+    <label>匯入案件檔（KML 或 GeoJSON） <input id="case-file" type="file" accept=".kml,.geojson,.json"></label>
     <button id="sample">載入示範案</button>
     <button id="follow">定位到我</button>
     <button id="sync">上傳／備份</button>
@@ -18,6 +18,7 @@
   <div id="map"></div>
   <aside id="panel" hidden></aside>
   <dialog id="sync-dialog"></dialog>
+  <dialog id="import-dialog"></dialog>
   <script type="module" src="/src/main.ts"></script>
 </body>
 </html>

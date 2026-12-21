@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<kml xmlns="http://www.opengis.net/kml/2.2"><Document><name>只有路線</name>
+  <Placemark><name>L001</name><LineString><coordinates>121.5,25.0,0 121.6,25.1,0</coordinates></LineString></Placemark>
+</Document></kml>

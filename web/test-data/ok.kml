@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<kml xmlns="http://www.opengis.net/kml/2.2">
+  <Document>
+    <name>測試案（假資料）</name>
+    <Style id="icon-1"><IconStyle><scale>1</scale></IconStyle></Style>
+    <Placemark>
+      <name>S010 路口人孔</name>
+      <description><![CDATA[檢查<br>人孔蓋位置<br/>&amp;周邊空間<img src="x.png">]]></description>
+      <Point><coordinates>
+          121.5200,25.0500,0
+      </coordinates></Point>
+    </Placemark>
+    <Placemark>
+      <name>S002</name>
+      <description>第二點說明</description>
+      <Point><coordinates>121.5180,25.0480,12.5</coordinates></Point>
+    </Placemark>
+    <Placemark>
+      <name>s1-第一點</name>
+      <Point><coordinates>121.5170,25.0478</coordinates></Point>
+    </Placemark>
+    <Placemark>
+      <name>A5：推進井</name>
+      <Point><coordinates>121.5300,25.0600,0</coordinates></Point>
+    </Placemark>
+    <Placemark>
+      <name>L001</name>
+      <LineString><tessellate>1</tessellate><coordinates>
+          121.5170,25.0478,0
+          121.5180,25.0480,0
+          121.5200,25.0500,0
+      </coordinates></LineString>
+    </Placemark>
+    <Placemark>
+      <name>範圍</name>
+      <Polygon><outerBoundaryIs><LinearRing><coordinates>121.5,25.0,0 121.6,25.0,0 121.6,25.1,0 121.5,25.0,0</coordinates></LinearRing></outerBoundaryIs></Polygon>
+    </Placemark>
+  </Document>
+</kml>

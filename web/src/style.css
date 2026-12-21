@@ -35,14 +35,14 @@ header { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding:
 #panel figcaption.unsynced { color: #b26a00; }
 
 /* 上傳與備份視窗 */
-#sync-dialog { width: min(92vw, 480px); max-height: 88vh; overflow-y: auto; border: 0; border-radius: 12px; padding: 14px; }
-#sync-dialog::backdrop { background: rgba(0,0,0,.5); }
-#sync-dialog h2 { margin: 0 0 8px; font-size: 18px; }
+#sync-dialog, #import-dialog { width: min(92vw, 480px); max-height: 88vh; overflow-y: auto; border: 0; border-radius: 12px; padding: 14px; }
+#sync-dialog::backdrop, #import-dialog::backdrop { background: rgba(0,0,0,.5); }
+#sync-dialog h2, #import-dialog h2 { margin: 0 0 8px; font-size: 18px; }
 #sync-dialog h3 { margin: 14px 0 4px; font-size: 15px; }
 #sync-dialog label { display: block; margin: 6px 0; font-size: 14px; color: #555; }
 #sync-dialog input[type=url], #sync-dialog input[type=password], #sync-dialog input[type=number] { width: 100%; box-sizing: border-box; font-size: 16px; padding: 6px; }
-#sync-dialog button { font-size: 16px; padding: 8px 12px; margin: 4px 4px 4px 0; }
+#sync-dialog button, #import-dialog button { font-size: 16px; padding: 8px 12px; margin: 4px 4px 4px 0; }
 #sync-dialog progress { width: 100%; }
 #sync-dialog .msg { margin: 6px 0; font-size: 14px; }
 #sync-dialog .msg.error { color: #b3261e; font-weight: bold; }
-#sync-dialog ul { margin: 4px 0; padding-left: 18px; font-size: 13px; color: #b3261e; }
+#sync-dialog ul, #import-dialog ul { margin: 4px 0; padding-left: 18px; font-size: 13px; color: #b3261e; }

@@ -5,6 +5,8 @@ import { createPanel } from './panel';
 import { recoverPhotos, stateOf, summarize, type PointState } from './survey';
 import { countPending } from './upload';
 import { createSyncDialog } from './upload-ui';
+import { el } from './dom';
+import { KmlError, parseKml } from './kml';
 import type { CaseFile, PointProps } from './types';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -81,23 +83,48 @@ function show(data: CaseFile) {
   void refresh();
 }
 
-async function load(text: string) {
+function showImportError(message: string, problems: string[]) {
+  const dialog = $<HTMLDialogElement>('import-dialog');
+  dialog.replaceChildren(
+    el('h2', {}, '匯入失敗'),
+    el('p', {}, message),
+    el('ul', {}, ...problems.map((t) => el('li', {}, t))),
+    el('button', { type: 'button', onclick: () => dialog.close() }, '關閉'),
+  );
+  dialog.showModal();
+}
+
+async function load(text: string, fileName = '') {
   try {
-    const data = JSON.parse(text) as CaseFile;
-    if (data.type !== 'FeatureCollection' || !data.case_id || !Array.isArray(data.features)) {
-      throw new Error('不是案件檔格式');
+    let data: CaseFile;
+    let note = '';
+    if (/\.kml$/i.test(fileName)) {
+      const result = parseKml(text, fileName);
+      data = result.data;
+      if (result.ignored) note = `（略過 ${result.ignored} 個非點位、非路線的圖形）`;
+    } else {
+      data = JSON.parse(text) as CaseFile;
+      if (data.type !== 'FeatureCollection' || !data.case_id || !Array.isArray(data.features)) {
+        throw new Error('不是案件檔格式');
+      }
     }
     await db.cases.put(data);
     localStorage.setItem('lastCase', data.case_id);
     show(data);
+    if (note) status.textContent = `${data.case_name}${note}`;
   } catch (error) {
-    status.textContent = `匯入失敗：${(error as Error).message}`;
+    if (error instanceof KmlError && error.problems.length) {
+      status.textContent = '匯入失敗';
+      showImportError(error.message, error.problems);
+    } else {
+      status.textContent = `匯入失敗：${(error as Error).message}`;
+    }
   }
 }
 
 $<HTMLInputElement>('case-file').addEventListener('change', async (e) => {
   const file = (e.target as HTMLInputElement).files?.[0];
-  if (file) await load(await file.text());
+  if (file) await load(await file.text(), file.name);
 });
 $('sample').addEventListener('click', async () => {
   await load(await (await fetch('./sample-case.geojson')).text());

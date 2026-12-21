@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<kml xmlns="http://www.opengis.net/kml/2.2"><Document><name>無編號</name>
+  <Placemark><name>S001</name><Point><coordinates>121.5,25.0,0</coordinates></Point></Placemark>
+  <Placemark><name>大觀路人孔</name><Point><coordinates>121.51,25.0,0</coordinates></Point></Placemark>
+  <Placemark><Point><coordinates>121.52,25.0,0</coordinates></Point></Placemark>
+  <Placemark><name>12A</name><Point><coordinates>121.53,25.0,0</coordinates></Point></Placemark>
+  <Placemark><name>AB1</name><Point><coordinates>121.54,25.0,0</coordinates></Point></Placemark>
+</Document></kml>
