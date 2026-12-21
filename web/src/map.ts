@@ -4,6 +4,8 @@ import 'leaflet/dist/leaflet.css';
 import type { PointState } from './survey';
 import type { CaseFile, PointProps } from './types';
 
+const SNAP_PX = 36;
+
 const STATE_COLOR: Record<PointState, string> = {
   empty: '#757575', // 未開始
   started: '#f57c00', // 已有照片或說明
@@ -91,14 +93,35 @@ export function createMap(element: HTMLElement, hooks: MapHooks = {}) {
 
   let layer: L.GeoJSON | undefined;
   let markers = new Map<string, L.CircleMarker>();
+  let points: { p: PointProps; lat: number; lon: number }[] = [];
+  const selectPoint = (p: PointProps, lat: number, lon: number) => {
+    // 下方面板會蓋住地圖下半部，先把點位移到畫面上方
+    const y = map.latLngToContainerPoint([lat, lon]).y;
+    map.panBy([0, y - map.getSize().y * 0.2], { animate: false });
+    hooks.onPointClick?.(p, lat, lon);
+  };
+  // 手指很難剛好點在圓點上：點在點位附近（SNAP_PX 像素內）就選最近的那一個
+  map.on('click', (e: L.LeafletMouseEvent) => {
+    let best: (typeof points)[number] | undefined;
+    let bestDistance = SNAP_PX;
+    for (const item of points) {
+      const distance = map.latLngToContainerPoint([item.lat, item.lon]).distanceTo(e.containerPoint);
+      if (distance <= bestDistance) {
+        best = item;
+        bestDistance = distance;
+      }
+    }
+    if (best) selectPoint(best.p, best.lat, best.lon);
+  });
   const paint = (marker: L.CircleMarker, state: PointState) =>
     marker.setStyle({ color: '#fff', weight: 2, fillColor: STATE_COLOR[state], fillOpacity: 0.9 });
   return {
     showCase(data: CaseFile) {
       layer?.remove();
       markers = new Map();
-      layer = L.geoJSON(data, {
-        pointToLayer: (_f, latlng) => L.circleMarker(latlng, { radius: 14 }), // 手指好點：直徑約 28px
+      points = [];
+      layer =L.geoJSON(data, {
+        pointToLayer: (_f, latlng) => L.circleMarker(latlng, { radius: 14, bubblingMouseEvents: false }), // 直徑約 28px；點到圓點本身不再往地圖傳
         onEachFeature: (feature, item) => {
           if (feature.geometry.type !== 'Point') return;
           const p = feature.properties as PointProps;
@@ -106,12 +129,8 @@ export function createMap(element: HTMLElement, hooks: MapHooks = {}) {
           item.bindTooltip(escape(p.point_id), { permanent: true, direction: 'top' });
           markers.set(p.point_id, item as L.CircleMarker);
           paint(item as L.CircleMarker, 'empty');
-          item.on('click', () => {
-            // 下方面板會蓋住地圖下半部，先把點位移到畫面上方
-            const y = map.latLngToContainerPoint([lat, lon]).y;
-            map.panBy([0, y - map.getSize().y * 0.2], { animate: false });
-            hooks.onPointClick?.(p, lat, lon);
-          });
+          points.push({ p, lat, lon });
+          item.on('click', () => selectPoint(p, lat, lon));
         },
       }).addTo(map);
       // 路線常會穿過點位，點位要疊在路線上方才點得到
