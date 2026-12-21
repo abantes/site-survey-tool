@@ -96,3 +96,33 @@ describe('KML 匯入：失敗並列出問題', () => {
     expect(failure('not-kml.kml').message).toContain('不是有效的 KML');
   });
 });
+
+describe('KML 匯入：說明欄用「；」拆成 名稱；類型；檢查項目', () => {
+  const { data } = parseKml(read('split.kml'), 'split.kml');
+  const props = (i: number) => data.features[i].properties as Record<string, unknown>;
+  it('輸出符合 schema', () => {
+    expect(validate(data), JSON.stringify(validate.errors)).toBe(true);
+  });
+  it('「大觀路；工作井」→ name 大觀路、type 工作井', () => {
+    expect(props(0)).toMatchObject({ point_id: 'S001', name: '大觀路', type: '工作井' });
+    expect(props(0).check_item).toBeUndefined();
+  });
+  it('半形分號、前後空白、第三段以後為檢查項目', () => {
+    expect(props(1)).toMatchObject({ name: '國際路', type: '人孔', check_item: '檢查周邊；注意交通' });
+  });
+  it('只有一段：只有 name，沒有 type', () => {
+    expect(props(2)).toMatchObject({ name: '只有路名' });
+    expect(props(2).type).toBeUndefined();
+  });
+  it('類型留空：只有 name 與 check_item', () => {
+    expect(props(3)).toMatchObject({ name: '路名', check_item: '僅檢查項目' });
+    expect(props(3).type).toBeUndefined();
+  });
+  it('名稱本身有文字時，說明欄不拆分，整段當 check_item', () => {
+    expect(props(4)).toMatchObject({ name: '有名稱', check_item: '甲；乙' });
+    expect(props(4).type).toBeUndefined();
+  });
+  it('沒有說明：只有 point_id', () => {
+    expect(Object.keys(props(5)).sort()).toEqual(['point_id', 'seq']);
+  });
+});

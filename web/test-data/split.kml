@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<kml xmlns="http://www.opengis.net/kml/2.2"><Document><name>說明欄拆分</name>
+  <Placemark><name>S001</name><description>大觀路；工作井</description><Point><coordinates>121.5,25.0,0</coordinates></Point></Placemark>
+  <Placemark><name>S002</name><description> 國際路 ; 人孔 ; 檢查周邊；注意交通 </description><Point><coordinates>121.51,25.0,0</coordinates></Point></Placemark>
+  <Placemark><name>S003</name><description>只有路名</description><Point><coordinates>121.52,25.0,0</coordinates></Point></Placemark>
+  <Placemark><name>S004</name><description>路名；；僅檢查項目</description><Point><coordinates>121.53,25.0,0</coordinates></Point></Placemark>
+  <Placemark><name>S005 有名稱</name><description>甲；乙</description><Point><coordinates>121.54,25.0,0</coordinates></Point></Placemark>
+  <Placemark><name>S006</name><Point><coordinates>121.55,25.0,0</coordinates></Point></Placemark>
+</Document></kml>

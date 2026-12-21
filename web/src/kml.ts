@@ -1,7 +1,7 @@
 // KML 匯入：把 .kml 轉成與 schema/case.schema.json 相同的案件檔，後續功能不需知道來源格式。
 // 規則：Point → 點位；LineString → 路線；其他圖形略過並計數。
 // 點位名稱以 ^[A-Za-z]\d+ 開頭者，取該開頭為 point_id，其餘為 name；說明欄文字為 check_item。
-// 若名稱只有編號（沒有其餘文字），改用說明欄文字當 name（My Maps 常把路名放在說明）。
+// 若名稱只有編號（沒有其餘文字），說明欄依「；」拆成 名稱；類型；檢查項目（例如「大觀路；工作井」）。
 // 無法取得 point_id 或編號重複時整份失敗，並列出有問題的點位。
 import type { CaseFile } from './types';
 
@@ -130,11 +130,16 @@ export function parseKml(text: string, fileName: string): KmlResult {
   const features: GeoJSON.Feature[] = points.map((p, i) => {
     const properties: Record<string, unknown> = { point_id: p.raw, seq: i + 1 };
     if (p.name) {
+      // 名稱本身有文字：說明欄整段當 check_item
       properties.name = p.name;
       if (p.description) properties.check_item = p.description;
     } else if (p.description) {
-      // 名稱只有編號時，My Maps 的說明（例如路名）當作 name；不重複放進 check_item
-      properties.name = p.description;
+      // 名稱只有編號：說明欄依「；」（或 ;）分成 名稱；類型；檢查項目（後面的部分都算檢查項目）
+      const [name, type, ...rest] = p.description.split(/[；;]/).map((t) => t.trim());
+      if (name) properties.name = name;
+      if (type) properties.type = type;
+      const check = rest.filter(Boolean).join('；');
+      if (check) properties.check_item = check;
     }
     return { type: 'Feature', geometry: { type: 'Point', coordinates: [p.lon, p.lat] }, properties };
   });
