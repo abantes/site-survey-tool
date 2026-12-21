@@ -1,7 +1,14 @@
-// M2 圖台：底圖、路線、點位、目前位置、導航連結
+// M2 圖台：底圖、路線、點位（依紀錄狀態著色）、目前位置
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
+import type { PointState } from './survey';
 import type { CaseFile, PointProps } from './types';
+
+const STATE_COLOR: Record<PointState, string> = {
+  empty: '#757575', // 未開始
+  started: '#f57c00', // 已有照片或說明
+  done: '#2e7d32', // 已完成
+};
 
 const escape = (s = '') =>
   s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
@@ -11,6 +18,8 @@ export interface MapHooks {
   onLocate?: (text: string, kind: 'info' | 'error') => void;
   /** 跟隨狀態改變 */
   onFollow?: (on: boolean) => void;
+  /** 點選點位 */
+  onPointClick?: (p: PointProps, lat: number, lon: number) => void;
 }
 
 const FOLLOW_MIN_ZOOM = 17;
@@ -43,7 +52,7 @@ export function createMap(element: HTMLElement, hooks: MapHooks = {}) {
     last = e.latlng;
     if (!dot) {
       dot = L.circleMarker(e.latlng, {
-        radius: 8, color: '#fff', weight: 2, fillColor: '#1a73e8', fillOpacity: 1,
+        radius: 8, color: '#fff', weight: 2, fillColor: '#1a73e8', fillOpacity: 1, interactive: false,
       }).addTo(map);
       ring = L.circle(e.latlng, {
         radius: e.accuracy, color: '#1a73e8', weight: 1, fillOpacity: 0.12, interactive: false,
@@ -78,9 +87,13 @@ export function createMap(element: HTMLElement, hooks: MapHooks = {}) {
   }
 
   let layer: L.GeoJSON | undefined;
+  let markers = new Map<string, L.CircleMarker>();
+  const paint = (marker: L.CircleMarker, state: PointState) =>
+    marker.setStyle({ color: '#fff', weight: 2, fillColor: STATE_COLOR[state], fillOpacity: 0.9 });
   return {
     showCase(data: CaseFile) {
       layer?.remove();
+      markers = new Map();
       layer = L.geoJSON(data, {
         pointToLayer: (_f, latlng) => L.circleMarker(latlng, { radius: 10 }),
         onEachFeature: (feature, item) => {
@@ -88,15 +101,23 @@ export function createMap(element: HTMLElement, hooks: MapHooks = {}) {
           const p = feature.properties as PointProps;
           const [lon, lat] = feature.geometry.coordinates;
           item.bindTooltip(escape(p.point_id), { permanent: true, direction: 'top' });
-          item.bindPopup(
-            `<b>${escape(p.point_id)} ${escape(p.name)}</b><br>${escape(p.type)}<br>` +
-              `${escape(p.check_item)}<br>` +
-              `<a target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&destination=${lat},${lon}">Google 地圖導航</a>`,
-          );
-          // TODO（M3）：在此加入「拍照／填說明」按鈕，呼叫 survey.ts
+          markers.set(p.point_id, item as L.CircleMarker);
+          paint(item as L.CircleMarker, 'empty');
+          item.on('click', () => {
+            // 下方面板會蓋住地圖下半部，先把點位移到畫面上方
+            const y = map.latLngToContainerPoint([lat, lon]).y;
+            map.panBy([0, y - map.getSize().y * 0.2], { animate: false });
+            hooks.onPointClick?.(p, lat, lon);
+          });
         },
       }).addTo(map);
+      // 路線常會穿過點位，點位要疊在路線上方才點得到
+      markers.forEach((marker) => marker.bringToFront());
       map.fitBounds(layer.getBounds(), { padding: [30, 30] });
+    },
+    /** 依各點位狀態著色；沒有紀錄的點位視為 empty */
+    setStates(states: Map<string, PointState>) {
+      markers.forEach((marker, id) => paint(marker, states.get(id) ?? 'empty'));
     },
     /** 「定位到我」：第一次按下移到目前位置並開始跟隨，再按一次取消跟隨 */
     toggleFollow() {

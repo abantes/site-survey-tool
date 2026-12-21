@@ -1,12 +1,18 @@
 import './style.css';
 import { db } from './db';
 import { createMap } from './map';
-import type { CaseFile } from './types';
+import { createPanel } from './panel';
+import { stateOf, summarize, type PointState } from './survey';
+import type { CaseFile, PointProps } from './types';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const status = $('status');
+const progress = $('progress');
 const locStatus = $('loc-status');
 const followBtn = $<HTMLButtonElement>('follow');
+let current: CaseFile | undefined;
+
+const panel = createPanel($('panel'), { onChange: () => void refresh() });
 const view = createMap($('map'), {
   onLocate(text, kind) {
     locStatus.textContent = text;
@@ -16,8 +22,42 @@ const view = createMap($('map'), {
     followBtn.textContent = on ? '跟隨中（點一下取消）' : '定位到我';
     followBtn.classList.toggle('active', on);
   },
+  onPointClick(p, lat, lon) {
+    if (current) void panel.open(current.case_id, p, lat, lon);
+  },
 });
 followBtn.addEventListener('click', () => view.toggleFollow());
+
+/** 重新計算點位顏色與「已完成 X／總共 Y」 */
+async function refresh() {
+  if (!current) return;
+  const summary = await summarize(current.case_id);
+  const states = new Map<string, PointState>();
+  let total = 0;
+  let done = 0;
+  let noPhoto = 0;
+  for (const f of current.features) {
+    if (f.geometry.type !== 'Point') continue;
+    const id = (f.properties as PointProps).point_id;
+    const s = summary.get(id);
+    states.set(id, stateOf(s));
+    total += 1;
+    if (s?.done) {
+      done += 1;
+      if (s.photos === 0) noPhoto += 1;
+    }
+  }
+  view.setStates(states);
+  progress.textContent = `已完成 ${done}／${total}` + (noPhoto ? `　⚠ ${noPhoto} 點完成但無照片` : '');
+}
+
+function show(data: CaseFile) {
+  void panel.close();
+  current = data;
+  view.showCase(data);
+  status.textContent = data.case_name;
+  void refresh();
+}
 
 async function load(text: string) {
   try {
@@ -25,10 +65,9 @@ async function load(text: string) {
     if (data.type !== 'FeatureCollection' || !data.case_id || !Array.isArray(data.features)) {
       throw new Error('不是案件檔格式');
     }
-    view.showCase(data);
     await db.cases.put(data);
     localStorage.setItem('lastCase', data.case_id);
-    status.textContent = data.case_name;
+    show(data);
   } catch (error) {
     status.textContent = `匯入失敗：${(error as Error).message}`;
   }
@@ -42,13 +81,13 @@ $('sample').addEventListener('click', async () => {
   await load(await (await fetch('./sample-case.geojson')).text());
 });
 
+// 請瀏覽器盡量不要清除照片與紀錄
+void navigator.storage?.persist?.();
+
 // 重新開啟時載回上次的案件
 const lastId = localStorage.getItem('lastCase');
 if (lastId) {
   db.cases.get(lastId).then((data) => {
-    if (data) {
-      view.showCase(data);
-      status.textContent = data.case_name;
-    }
+    if (data) show(data);
   });
 }
