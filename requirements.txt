@@ -3,6 +3,9 @@
 streamlit==1.68.0
 docxtpl==0.20.2
 openpyxl==3.1.5
+python-docx==1.2.0
+pillow==13.0.0
+requests==2.34.2
 
 # qgis/export_case.py 需要 QGIS 主控台內建的 qgis.core，不能 pip 安裝，
 # 在 QGIS Python 主控台中直接執行；請勿在此加入。
