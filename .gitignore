@@ -13,3 +13,6 @@ docs/
 
 # 公司報告範本不進版本庫
 reference/
+
+# 地址查詢快取（含座標，只留在本機）
+desktop/cache/

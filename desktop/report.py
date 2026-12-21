@@ -132,6 +132,20 @@ def coord_text(p: Point, mode: str) -> tuple[str, str]:
     return f"{p.lon:.6f}", f"{p.lat:.6f}"  # TWD97 經緯度（與 WGS84 在此精度相同）
 
 
+def fill_addresses(backup: Backup, only_recorded: bool = True, geocoder=None, progress=None, include_house: bool = True) -> list[str]:
+    """用座標查地址，填進還沒有地址的點位（案件檔已有 address 的不覆蓋）。回傳警告清單。
+    只查會輸出的點位，減少送到外部的座標數量。progress(i, total, point)：給介面顯示進度。"""
+    from geocode import Geocoder
+
+    geocoder = geocoder or Geocoder(include_house=include_house)
+    todo = [p for p in backup.points if not p.address and (p.has_note or p.photos or not only_recorded)]
+    for i, pt in enumerate(todo, 1):
+        if progress:
+            progress(i, len(todo), pt)
+        pt.address = geocoder.address(pt.lon, pt.lat, pt.point_id)
+    return geocoder.warnings
+
+
 # ---------- Word ----------
 
 def _set_text(cell, text: str) -> None:
@@ -295,8 +309,12 @@ def main() -> None:
     ap.add_argument("--coord", choices=["lonlat", "twd97"], default="twd97")
     ap.add_argument("--all", action="store_true", help="沒有紀錄的點位也輸出")
     ap.add_argument("--no-map", action="store_true", help="不下載底圖")
+    ap.add_argument("--no-house", action="store_true", help="地址不帶門牌號")
+    ap.add_argument("--geocode", action="store_true", help="用座標查地址（座標會送到國土測繪中心與 OpenStreetMap）")
     a = ap.parse_args()
     b = load_backup(a.backup)
+    if a.geocode:
+        b.warnings += fill_addresses(b, not a.all, include_house=not a.no_house)
     docx, notes = build_docx(a.template, b, a.coord, not a.all, not a.no_map)
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
